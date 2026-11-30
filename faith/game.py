@@ -279,9 +279,18 @@ class Game:
         if self._mp_list_future and not self._mp_list_future.done():
             return
         self.mp_menu.set_status("Cargando salas y jugadores...", S.C_GOLD)
-        self._mp_list_future = self.net_client.submit(
-            lambda: (self.net_client.list_rooms(), self.net_client.fetch_general_online_players())
-        )
+        if getattr(self.net_client, "_is_web", False):
+            import asyncio
+            async def _list_coro():
+                return await asyncio.gather(
+                    self.net_client.list_rooms_async(),
+                    self.net_client.fetch_general_online_players_async(),
+                )
+            self._mp_list_future = self.net_client.submit(_list_coro)
+        else:
+            self._mp_list_future = self.net_client.submit(
+                lambda: (self.net_client.list_rooms(), self.net_client.fetch_general_online_players())
+            )
 
     def _mp_join_general(self):
         self._mp_run_task("join", "Conectando al Servidor General...", self.net_client.get_general_room)
@@ -1292,7 +1301,12 @@ class Game:
                 badge = f"{rname} [{rcode}] · {self.mp_session.status_text}"
                 W.text(scr, badge, (S.SCREEN_W // 2, 10), 20, (170, 230, 255), "midtop")
                 self.chat_ui.draw(scr, self.mp_session.chat_messages, is_apk=self.touch.is_apk)
-            menus.draw_active_quests_hud(scr, self.quests, is_apk=self.touch.is_apk)
+            q_hint = (
+                KB.gamepad_btn_label(self.gamepad_binds.get("quests", 12)).split(" (")[0]
+                if self.gamepad.connected_name
+                else KB.key_label(self.keybinds.get("quests", pygame.K_j))
+            )
+            menus.draw_active_quests_hud(scr, self.quests, is_apk=self.touch.is_apk, key_hint=q_hint)
             if self.inv_ui.open:
                 self.inv_ui.draw(scr, self, 1 / 60.0)
             if self.npc_dialog.open:

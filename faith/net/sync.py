@@ -111,11 +111,11 @@ class RemotePlayer:
 class MultiplayerSession:
     """Coordina la sincronización delta no bloqueante con Supabase."""
 
-    PLAYER_SYNC_INTERVAL = 0.12
-    WORLD_POLL_INTERVAL = 1.50
-    CHAT_POLL_INTERVAL = 1.20
-    DELTA_CHECK_INTERVAL = 0.35
-    ROOM_ELAPSED_INTERVAL = 8.0
+    PLAYER_SYNC_INTERVAL = 0.22
+    WORLD_POLL_INTERVAL = 2.50
+    CHAT_POLL_INTERVAL = 2.00
+    DELTA_CHECK_INTERVAL = 0.50
+    ROOM_ELAPSED_INTERVAL = 12.0
 
     def __init__(self, client: SupabaseRestClient, room: dict, player_id: str, nickname: str):
         self.client = client
@@ -142,6 +142,8 @@ class MultiplayerSession:
         self._chat_future = None
         self._party_future = None
         self._trade_future = None
+        self._last_sent_sig = None
+        self._heartbeat_t = 0.0
         self._delta_future = None
 
         # Caché por nivel para enviar únicamente deltas
@@ -447,13 +449,23 @@ class MultiplayerSession:
             self._delta_timer = self.DELTA_CHECK_INTERVAL
             self._collect_and_push_deltas(game)
 
-        # Enviar posición del jugador y consultar jugadores remotos
+        # Enviar posición del jugador (solo si cambió o cada 0.85s heartbeat) y consultar jugadores remotos
         self._player_timer -= dt
+        self._heartbeat_t += dt
         if self._player_timer <= 0:
             self._player_timer = self.PLAYER_SYNC_INTERVAL
             if self._player_future is None or self._player_future.done():
                 payload = self._serialize_player(game)
-                self._player_future = self.client.submit(self.client.upsert_player, self.room_id, payload)
+                sig = (
+                    int(payload["x"] // 2), int(payload["y"] // 2),
+                    payload["facing_x"], payload["facing_y"],
+                    payload["level_loc"], payload["hp"],
+                    payload["held_item"], payload["swinging"], payload["dead"],
+                )
+                if sig != self._last_sent_sig or self._heartbeat_t >= 0.85:
+                    self._last_sent_sig = sig
+                    self._heartbeat_t = 0.0
+                    self._player_future = self.client.submit(self.client.upsert_player, self.room_id, payload)
             if self._poll_future is None:
                 self._poll_future = self.client.submit(self.client.fetch_online_players, self.room_id)
 
@@ -463,9 +475,14 @@ class MultiplayerSession:
             self._world_timer = self.WORLD_POLL_INTERVAL
             if self._world_future is None:
                 loc = level_loc_key(game.level)
-                self._world_future = self.client.submit(
-                    lambda: (loc, self.client.fetch_world_level(self.room_id, loc))
-                )
+                if getattr(self.client, "_is_web", False):
+                    async def _w_coro(rid=self.room_id, l=loc):
+                        return (l, await self.client.fetch_world_level_async(rid, l))
+                    self._world_future = self.client.submit(_w_coro)
+                else:
+                    self._world_future = self.client.submit(
+                        lambda: (loc, self.client.fetch_world_level(self.room_id, loc))
+                    )
 
         # Sondeo periódico del chat de la sala
         self._chat_timer -= dt
@@ -477,13 +494,21 @@ class MultiplayerSession:
         # Sondeo periódico de grupos y misiones compartidas
         self._party_timer -= dt
         if self._party_timer <= 0:
-            self._party_timer = 2.0
+            self._party_timer = 2.5
             if self._party_future is None:
                 sc = self.quest_scope()
-                self._party_future = self.client.submit(
-                    lambda: (self.client.fetch_party_state(self.room_id, self.player_id),
-                             self.client.fetch_quests(self.room_id, sc))
-                )
+                if getattr(self.client, "_is_web", False):
+                    async def _p_coro(rid=self.room_id, pid=self.player_id, s=sc):
+                        return (
+                            await self.client.fetch_party_state_async(rid, pid),
+                            await self.client.fetch_quests_async(rid, s),
+                        )
+                    self._party_future = self.client.submit(_p_coro)
+                else:
+                    self._party_future = self.client.submit(
+                        lambda: (self.client.fetch_party_state(self.room_id, self.player_id),
+                                 self.client.fetch_quests(self.room_id, sc))
+                    )
             if self._trade_future is None:
                 self._trade_future = self.client.submit(self.client.fetch_my_trades, self.room_id, self.player_id)
 

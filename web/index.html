@@ -169,8 +169,8 @@
         </p>
         <div class="hero-actions">
           <a class="btn web" href="/play/">Jugar en Web / iOS</a>
-          <a class="btn" id="hero-win-dl" href="/downloads/FaithOfSurviving.exe?v=202611307" download="FaithOfSurviving.exe">Windows (.exe)</a>
-          <a class="btn secondary" id="hero-and-dl" href="/downloads/FaithOfSurviving.apk?v=202611307" download="FaithOfSurviving.apk">Android (.apk)</a>
+          <a class="btn" id="hero-win-dl" href="/downloads/FaithOfSurviving.exe?v=202611308" download="FaithOfSurviving.exe">Windows (.exe)</a>
+          <a class="btn secondary" id="hero-and-dl" href="/downloads/FaithOfSurviving.apk?v=202611308" download="FaithOfSurviving.apk">Android (.apk)</a>
         </div>
       </div>
       <img class="hero-img" src="/docs/juego.png" alt="Faith of Surviving Gameplay" />
@@ -204,7 +204,7 @@
           </div>
           <p class="meta" id="win-notes">Ejecutable nativo para Windows 10/11 con icono de escritorio, 60+ FPS y multijugador.</p>
           <p class="meta" id="win-size"></p>
-          <a class="btn" id="win-dl" href="/downloads/FaithOfSurviving.exe?v=202611307" download="FaithOfSurviving.exe">Descargar .exe</a>
+          <a class="btn" id="win-dl" href="/downloads/FaithOfSurviving.exe?v=202611308" download="FaithOfSurviving.exe">Descargar .exe</a>
         </article>
 
         <article class="card">
@@ -214,7 +214,7 @@
           </div>
           <p class="meta" id="and-notes">APK nativo optimizado con botones táctiles para mochila, misiones, mapa y chat.</p>
           <p class="meta" id="and-size"></p>
-          <a class="btn secondary" id="and-dl" href="/downloads/FaithOfSurviving.apk?v=202611307" download="FaithOfSurviving.apk">Descargar .apk</a>
+          <a class="btn secondary" id="and-dl" href="/downloads/FaithOfSurviving.apk?v=202611308" download="FaithOfSurviving.apk">Descargar .apk</a>
         </article>
 
         <article class="card">
@@ -296,7 +296,7 @@
         if (win) {
           document.getElementById("win-ver").textContent = "v2.1.0";
           document.getElementById("win-notes").textContent = win.notes;
-          document.getElementById("win-size").textContent = "Archivo: FaithOfSurviving.exe · 38.13 MB";
+          document.getElementById("win-size").textContent = "Archivo: FaithOfSurviving.exe · 38.14 MB";
           if (win.download_url && win.download_url.includes("/downloads/")) {
             document.getElementById("win-dl").href = win.download_url;
             document.getElementById("hero-win-dl").href = win.download_url;
@@ -307,7 +307,7 @@
         if (and) {
           document.getElementById("and-ver").textContent = "v2.1.0";
           document.getElementById("and-notes").textContent = and.notes;
-          document.getElementById("and-size").textContent = "Archivo: FaithOfSurviving.apk · 18.00 MB";
+          document.getElementById("and-size").textContent = "Archivo: FaithOfSurviving.apk · 14.37 MB";
           if (and.download_url && and.download_url.includes("/downloads/")) {
             document.getElementById("and-dl").href = and.download_url;
             document.getElementById("hero-and-dl").href = and.download_url;

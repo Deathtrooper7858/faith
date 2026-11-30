@@ -152,6 +152,40 @@ def patch_web(web_dir="build/web"):
         window.addEventListener("click", handleFsGesture, true);
     })();
     window.addEventListener("gamepadconnected", function() {});
+    window.__faithHttpMap = {};
+    window.__faithHttpSeq = 1;
+    window.__faithHttpStart = function(method, url, headersJson, bodyStr) {
+        var id = window.__faithHttpSeq++;
+        var slot = {done: false, status: 0, text: "", err: ""};
+        window.__faithHttpMap[id] = slot;
+        try {
+            var opts = {method: method, headers: JSON.parse(headersJson || "{}")};
+            if (bodyStr !== null && bodyStr !== undefined && bodyStr !== "" && method !== "GET" && method !== "HEAD") {
+                opts.body = bodyStr;
+            }
+            fetch(url, opts).then(function(resp) {
+                slot.status = resp.status;
+                return resp.text();
+            }).then(function(txt) {
+                slot.text = txt || "";
+                slot.done = true;
+            }).catch(function(e) {
+                slot.err = String(e || "Network error");
+                slot.done = true;
+            });
+        } catch (err) {
+            slot.err = String(err || "Fetch init error");
+            slot.done = true;
+        }
+        return id;
+    };
+    window.__faithHttpPoll = function(id) {
+        var slot = window.__faithHttpMap[id];
+        if (!slot) return JSON.stringify({done: true, status: 0, text: "", err: "missing"});
+        if (!slot.done) return "";
+        delete window.__faithHttpMap[id];
+        return JSON.stringify(slot);
+    };
     window.__faithGetGamepads = function() {
         try {
             if (window.FaithNativeGamepad && window.FaithNativeGamepad.getStateJson) {

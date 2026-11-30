@@ -184,6 +184,139 @@ def draw_death(surf, player, day, t, grave_msg, touch_enabled=False):
             W.text(surf, prompt, (S.SCREEN_W // 2, 470), 34, S.C_GOLD, "midtop")
 
 
+class VirtualKeyboard:
+    """Teclado desplegable en pantalla para Correo, Contraseña, Apodo, Salas y Chat."""
+
+    ROWS_LOWER = [
+        list("1234567890-_"),
+        list("qwertyuiop@"),
+        list("asdfghjkl.!"),
+        ["MAYUS", "z", "x", "c", "v", "b", "n", "m", ",", "?", "BORRAR"],
+        ["LIMPIAR", "ESPACIO", "LISTO"],
+    ]
+    ROWS_UPPER = [
+        list("1234567890-_"),
+        list("QWERTYUIOP@"),
+        list("ASDFGHJKL.!"),
+        ["MAYUS", "Z", "X", "C", "V", "B", "N", "M", ",", "?", "BORRAR"],
+        ["LIMPIAR", "ESPACIO", "LISTO"],
+    ]
+
+    def __init__(self):
+        self.visible = False
+        self.target = None
+        self.on_change = None
+        self.shift = False
+        self.panel = pygame.Rect((S.SCREEN_W - 920) // 2, S.SCREEN_H - 252, 920, 242)
+        self._keys = []  # [(Rect, label)]
+
+    def open_for(self, box, on_change=None):
+        self.target = box
+        self.on_change = on_change
+        self.visible = True
+        self._rebuild_keys()
+
+    def close(self):
+        self.visible = False
+        self.target = None
+        self.on_change = None
+
+    def _rebuild_keys(self):
+        self._keys = []
+        rows = self.ROWS_UPPER if self.shift else self.ROWS_LOWER
+        px, py, pw, _ = self.panel
+        y = py + 38
+        for ri, row in enumerate(rows):
+            h = 34
+            gap = 6
+            if ri == 4:
+                widths = [140, 460, 180]
+                total_w = sum(widths) + gap * 2
+                kx = px + (pw - total_w) // 2
+                for lbl, kw in zip(row, widths):
+                    self._keys.append((pygame.Rect(kx, y, kw, h), lbl))
+                    kx += kw + gap
+            else:
+                widths = []
+                for lbl in row:
+                    if lbl == "MAYUS":
+                        widths.append(96)
+                    elif lbl == "BORRAR":
+                        widths.append(104)
+                    else:
+                        widths.append(64)
+                total_w = sum(widths) + gap * (len(row) - 1)
+                kx = px + (pw - total_w) // 2
+                for lbl, kw in zip(row, widths):
+                    self._keys.append((pygame.Rect(kx, y, kw, h), lbl))
+                    kx += kw + gap
+            y += h + 5
+
+    def handle_event(self, e):
+        if not self.visible:
+            return False
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if not pos:
+            return False
+        if not self.panel.collidepoint(pos):
+            return False
+        if not self._keys:
+            self._rebuild_keys()
+        for r, lbl in self._keys:
+            if r.collidepoint(pos):
+                audio.play("click", 0.35)
+                if lbl == "LISTO":
+                    self.close()
+                    return True
+                if lbl == "MAYUS":
+                    self.shift = not self.shift
+                    self._rebuild_keys()
+                    return True
+                if self.target is not None:
+                    if lbl == "BORRAR":
+                        self.target.text = self.target.text[:-1]
+                    elif lbl == "LIMPIAR":
+                        self.target.text = ""
+                    elif lbl == "ESPACIO":
+                        if len(self.target.text) < self.target.max_len:
+                            self.target.text += " "
+                    else:
+                        if len(self.target.text) < self.target.max_len:
+                            self.target.text += lbl
+                    if self.on_change:
+                        self.on_change()
+                return True
+        return True
+
+    def draw(self, surf):
+        if not self.visible:
+            return
+        if not self._keys:
+            self._rebuild_keys()
+        W.panel(surf, self.panel, 248, 14, S.C_GOLD, (16, 18, 30))
+        if self.target is not None:
+            shown = ("*" * len(self.target.text)) if self.target.masked else self.target.text
+            preview = shown if shown else self.target.placeholder
+            col = S.C_TEXT if shown else S.C_DIM
+            W.text(surf, f"{self.target.placeholder}: {preview}", (self.panel.x + 18, self.panel.y + 18), 18, col, "midleft")
+        mp = pygame.mouse.get_pos()
+        for r, lbl in self._keys:
+            hov = r.collidepoint(mp)
+            active = (lbl == "MAYUS" and self.shift)
+            bg = (74, 82, 120) if active else (54, 60, 88) if hov else (32, 36, 54)
+            edge = S.C_GOLD if (active or lbl == "LISTO") else (84, 92, 126)
+            W.panel(surf, r, 235, 7, edge, bg, shadow=False)
+            txt = "↑ Mayús" if lbl == "MAYUS" else "← Borrar" if lbl == "BORRAR" else "Espacio" if lbl == "ESPACIO" else lbl
+            W.text(surf, txt, r.center, 16, S.C_GOLD if lbl == "LISTO" else S.C_TEXT, "center")
+
+
+VIRTUAL_KB = VirtualKeyboard()
+
+
 class _InputBox:
     """Campo de texto simple para el lobby multijugador."""
 
@@ -195,8 +328,10 @@ class _InputBox:
         self.masked = masked
         self.focused = False
 
-    def click(self, pos):
+    def click(self, pos, open_kb=False, on_change=None):
         self.focused = self.rect.collidepoint(pos)
+        if self.focused and open_kb:
+            VIRTUAL_KB.open_for(self, on_change=on_change)
         return self.focused
 
     def key_event(self, e):
@@ -262,6 +397,7 @@ class MultiplayerMenu:
         ]
         if on_logout:
             self.buttons.append(W.Button("Cerrar sesión", (x + 780, y + 16, 170, 34), on_logout))
+        self.buttons.append(W.Button("Teclado", (x + 630, y + 16, 135, 34), self._toggle_kb))
         self.rooms = []
         self.room_buttons = []
         self.general_players = []
@@ -271,6 +407,14 @@ class MultiplayerMenu:
 
     def _sync_nick(self):
         self.on_nick_change(self.nick_box.text)
+
+    def _toggle_kb(self):
+        if VIRTUAL_KB.visible:
+            VIRTUAL_KB.close()
+        else:
+            box = next((b for b in self.inputs if b.focused), self.nick_box)
+            box.focused = True
+            VIRTUAL_KB.open_for(box, on_change=(self._sync_nick if box is self.nick_box else None))
 
     def _click_general(self):
         if self.busy:
@@ -324,7 +468,10 @@ class MultiplayerMenu:
             b.update(dt, m)
 
     def event(self, e):
+        if VIRTUAL_KB.handle_event(e):
+            return True
         if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            VIRTUAL_KB.close()
             self.on_back()
             return True
         for box in self.inputs:
@@ -333,13 +480,18 @@ class MultiplayerMenu:
                     self._sync_nick()
                 return True
         pos = None
+        is_touch = False
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
+            is_touch = getattr(e, "touch", False)
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
             pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            is_touch = True
         if pos:
+            from . import touch_controls as TC
+            open_kb = is_touch or TC.is_mobile_or_apk_platform()
             for box in self.inputs:
-                box.click(pos)
+                box.click(pos, open_kb=open_kb, on_change=(self._sync_nick if box is self.nick_box else None))
             for b in self.buttons:
                 if b.click(pos):
                     audio.play("click")
@@ -392,6 +544,7 @@ class MultiplayerMenu:
         gp_names = [p.get("nickname", "Jugador") for p in self.general_players[:8]]
         gp_txt = (", ".join(gp_names) + (f" (+{len(self.general_players) - 8})" if len(self.general_players) > 8 else "")) if gp_names else "Ninguno conectado aún"
         W.text(surf, f"Servidor General ({len(self.general_players)} en línea): {gp_txt}", (x + 30, y + h - 54), 19, (150, 225, 255))
+        VIRTUAL_KB.draw(surf)
 
         W.text(surf, self.status, (x + w // 2, y + h - 22), 22, self.status_color, "midbottom")
 
@@ -413,7 +566,8 @@ class AuthMenu:
         self.buttons = [
             W.Button("Iniciar sesión", (x + 40, y + 324, 230, 46), self._click_login),
             W.Button("Crear cuenta", (x + 290, y + 324, 230, 46), self._click_signup),
-            W.Button("Volver", (x + 200, y + 382, 160, 36), on_back),
+            W.Button("Volver", (x + 40, y + 382, 200, 36), on_back),
+            W.Button("Teclado", (x + 320, y + 382, 200, 36), self._toggle_kb),
         ]
         self.status = "Inicia sesión o crea una cuenta para jugar en línea"
         self.status_color = S.C_DIM
@@ -427,6 +581,14 @@ class AuthMenu:
         if not self.busy:
             self.on_signup(self.email_box.text, self.pw_box.text, self.nick_box.text)
 
+    def _toggle_kb(self):
+        if VIRTUAL_KB.visible:
+            VIRTUAL_KB.close()
+        else:
+            box = next((b for b in self.inputs if b.focused), self.email_box)
+            box.focused = True
+            VIRTUAL_KB.open_for(box)
+
     def set_status(self, msg, color=S.C_DIM):
         self.status = msg
         self.status_color = color
@@ -437,7 +599,10 @@ class AuthMenu:
             b.update(dt, m)
 
     def event(self, e):
+        if VIRTUAL_KB.handle_event(e):
+            return True
         if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            VIRTUAL_KB.close()
             self.on_back()
             return True
         if e.type == pygame.KEYDOWN and e.key == pygame.K_RETURN and not self.busy:
@@ -447,13 +612,18 @@ class AuthMenu:
             if box.key_event(e):
                 return True
         pos = None
+        is_touch = False
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
+            is_touch = getattr(e, "touch", False)
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
             pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            is_touch = True
         if pos:
+            from . import touch_controls as TC
+            open_kb = is_touch or TC.is_mobile_or_apk_platform()
             for box in self.inputs:
-                box.click(pos)
+                box.click(pos, open_kb=open_kb)
             for b in self.buttons:
                 if b.click(pos):
                     audio.play("click")
@@ -474,6 +644,7 @@ class AuthMenu:
         for b in self.buttons:
             b.draw(surf)
         W.text(surf, self.status, (x + w // 2, y + h - 14), 19, self.status_color, "midbottom")
+        VIRTUAL_KB.draw(surf)
 
 
 class ChatOverlay:
@@ -773,7 +944,7 @@ class QuestPartyOverlay:
             W.text(surf, self.status, (rx, 515), 18, S.C_GOLD)
 
 
-def draw_active_quests_hud(surf, quests, is_apk=False):
+def draw_active_quests_hud(surf, quests, is_apk=False, key_hint="J"):
     """Muestra las misiones activas aceptadas y su progreso en el HUD."""
     if not quests or not quests.active:
         return
@@ -784,7 +955,7 @@ def draw_active_quests_hud(surf, quests, is_apk=False):
     x = S.SCREEN_W - w - 14
     y = 248 if not is_apk else 244
     W.panel(surf, (x, y, w, h), 145, 10, (82, 92, 128), (14, 16, 26), shadow=False)
-    W.text(surf, "Misiones activas [J]", (x + 10, y + 6), 17, S.C_GOLD)
+    W.text(surf, f"Misiones activas [{key_hint}]", (x + 10, y + 6), 17, S.C_GOLD)
     for i, (qid, prog) in enumerate(items_list):
         q = QUESTS.get(qid)
         if not q:

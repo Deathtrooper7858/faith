@@ -218,7 +218,13 @@ class HUD:
     def _prompt(self, surf, game):
         if game.ui_open or not game.focus_text:
             return
-        s = W.render(game.focus_text, 28, S.C_GOLD)
+        txt = game.focus_text
+        gp = getattr(game, "gamepad", None)
+        if gp and gp.connected_name:
+            from . import keybinds as KB
+            btn_lbl = KB.gamepad_btn_label(game.gamepad_binds.get("interact", 2)).split(" (")[0]
+            txt = txt.replace("[E]", f"[{btn_lbl}]")
+        s = W.render(txt, 28, S.C_GOLD)
         w = s.get_width() + 36
         x = S.SCREEN_W // 2 - w // 2
         y = S.SCREEN_H - SLOT - 108

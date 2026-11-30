@@ -161,6 +161,46 @@ class SupabaseRestClient:
             full_url = f"{full_url}?{query}"
         return self._raw_http(method, path, full_url, body, prefer)
 
+    async def _raw_http_async(self, method, full_url, body=None, prefer=None):
+        """Petición HTTP 100% asíncrona (fetch) sin bloquear el hilo principal en Web/APK."""
+        if not self.configured:
+            raise SupabaseError("Supabase no está configurado (.env / variables de entorno).")
+        import platform
+        win = getattr(platform, "window", None)
+        start_fn = getattr(win, "__faithHttpStart", None) if win else None
+        poll_fn = getattr(win, "__faithHttpPoll", None) if win else None
+        if not callable(start_fn) or not callable(poll_fn):
+            return self._request_web_xhr(method, full_url, body, prefer)
+        headers = {
+            "apikey": self.key,
+            "Authorization": f"Bearer {self._auth_bearer()}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if prefer:
+            headers["Prefer"] = prefer
+        payload = json.dumps(body, separators=(",", ":")) if body is not None else ""
+        req_id = start_fn(method, full_url, json.dumps(headers), payload)
+        for _ in range(1200):  # máx ~15s
+            raw_res = poll_fn(req_id)
+            if raw_res:
+                res = json.loads(str(raw_res))
+                if res.get("err"):
+                    raise SupabaseError(f"Error de red: {res['err']}")
+                st = int(res.get("status", 0))
+                txt = str(res.get("text") or "")
+                if st >= 400 or st == 0:
+                    raise SupabaseError(f"HTTP {st}: {txt[:240]}")
+                return json.loads(txt) if txt else None
+            await asyncio.sleep(0.012)
+        raise SupabaseError("Timeout de red en Supabase")
+
+    async def _request_async(self, method, table_or_path, query="", body=None, prefer=None):
+        full_url = f"{self.url}/rest/v1/{table_or_path.lstrip('/')}"
+        if query:
+            full_url = f"{full_url}?{query}"
+        return await self._raw_http_async(method, full_url, body, prefer)
+
     def _auth_request(self, method, endpoint, body=None):
         path = f"{self._base_path}/auth/v1/{endpoint.lstrip('/')}"
         full_url = f"{self.url}/auth/v1/{endpoint.lstrip('/')}"
@@ -208,9 +248,17 @@ class SupabaseRestClient:
             return None
         if self._is_web:
             fut = _AsyncFuture()
+            async_peer = None
+            if getattr(fn, "__self__", None) is self and hasattr(fn, "__name__"):
+                async_peer = getattr(self, f"{fn.__name__}_async", None)
             async def _runner():
                 try:
-                    fut.set_result(fn(*args, **kwargs))
+                    if asyncio.iscoroutinefunction(fn):
+                        fut.set_result(await fn(*args, **kwargs))
+                    elif callable(async_peer):
+                        fut.set_result(await async_peer(*args, **kwargs))
+                    else:
+                        fut.set_result(fn(*args, **kwargs))
                 except Exception as ex:
                     fut.set_exception(ex)
             try:
@@ -553,3 +601,104 @@ class SupabaseRestClient:
     def update_trade_status(self, trade_id, status):
         tid = urllib.parse.quote(str(trade_id))
         self._request_sync("PATCH", "room_trades", f"id=eq.{tid}", body={"status": status}, prefer="return=minimal")
+
+    # ── Variantes 100% asíncronas para Web / Android APK ───────────────────
+    async def list_rooms_async(self):
+        q = (
+            "select=id,code,name,is_general,seed,elapsed,max_players,is_private,created_by,updated_at"
+            "&order=is_general.desc,updated_at.desc&limit=30"
+        )
+        return (await self._request_async("GET", "rooms", q)) or []
+
+    async def get_general_room_async(self):
+        q = (
+            "select=id,code,name,is_general,seed,elapsed,max_players,is_private,created_by,updated_at"
+            "&is_general=eq.true&limit=1"
+        )
+        rows = (await self._request_async("GET", "rooms", q)) or []
+        return rows[0] if rows else None
+
+    async def update_room_elapsed_async(self, room_id, elapsed):
+        q = f"id=eq.{urllib.parse.quote(str(room_id))}"
+        return await self._request_async(
+            "PATCH", "rooms", query=q,
+            body={"elapsed": round(float(elapsed), 2), "updated_at": "now()"},
+            prefer="return=minimal",
+        )
+
+    async def upsert_player_async(self, room_id, player_state):
+        payload = dict(player_state)
+        payload["room_id"] = str(room_id)
+        payload["is_online"] = True
+        payload["last_seen"] = "now()"
+        return await self._request_async(
+            "POST", "room_players", query="on_conflict=room_id,player_id",
+            body=payload, prefer="resolution=merge-duplicates,return=minimal",
+        )
+
+    async def fetch_online_players_async(self, room_id):
+        rid = urllib.parse.quote(str(room_id))
+        q = (
+            "select=player_id,nickname,x,y,facing_x,facing_y,level_loc,hp,max_hp,"
+            "held_item,swinging,dead,is_online,last_seen"
+            f"&room_id=eq.{rid}&is_online=eq.true&order=last_seen.desc&limit=50"
+        )
+        return (await self._request_async("GET", "room_players", q)) or []
+
+    async def fetch_general_online_players_async(self):
+        gen = await self.get_general_room_async()
+        if not gen:
+            return []
+        return await self.fetch_online_players_async(gen["id"])
+
+    async def fetch_world_level_async(self, room_id, level_loc="overworld"):
+        rid = urllib.parse.quote(str(room_id))
+        loc = urllib.parse.quote(str(level_loc))
+        removed, structs, drops = await asyncio.gather(
+            self._request_async("GET", "room_removed_nodes", f"select=tx,ty&room_id=eq.{rid}&level_loc=eq.{loc}&limit=5000"),
+            self._request_async("GET", "room_structures", f"select=tx,ty,kind,data&room_id=eq.{rid}&level_loc=eq.{loc}&limit=3000"),
+            self._request_async("GET", "room_drops", f"select=id,item_id,count,dur,x,y&room_id=eq.{rid}&level_loc=eq.{loc}&limit=1000"),
+        )
+        return {"removed": removed or [], "structs": structs or [], "drops": drops or []}
+
+    async def fetch_chat_messages_async(self, room_id, limit=20):
+        rid = urllib.parse.quote(str(room_id))
+        q = f"select=id,player_id,nickname,message,created_at&room_id=eq.{rid}&order=created_at.desc&limit={int(limit)}"
+        rows = (await self._request_async("GET", "room_messages", q)) or []
+        rows.reverse()
+        return rows
+
+    async def send_chat_message_async(self, room_id, player_id, nickname, message):
+        clean = (message or "").strip()[:180]
+        if not clean:
+            return None
+        row = {"room_id": str(room_id), "player_id": str(player_id), "nickname": str(nickname)[:18], "message": clean}
+        res = await self._request_async("POST", "room_messages", body=row, prefer="return=representation")
+        return res[0] if res else None
+
+    async def fetch_party_state_async(self, room_id, player_id):
+        rid = urllib.parse.quote(str(room_id))
+        parties, members = await asyncio.gather(
+            self._request_async("GET", "room_parties", f"select=*&room_id=eq.{rid}&order=created_at.desc&limit=20"),
+            self._request_async("GET", "room_party_members", f"select=*&room_id=eq.{rid}"),
+        )
+        parties = parties or []
+        members = members or []
+        my_mem = next((m for m in members if m.get("player_id") == player_id), None)
+        my_party = next((p for p in parties if my_mem and p.get("id") == my_mem.get("party_id")), None)
+        return {"parties": parties, "members": members, "my_party": my_party}
+
+    async def fetch_quests_async(self, room_id, scope_key="room"):
+        rid = urllib.parse.quote(str(room_id))
+        sc = urllib.parse.quote(str(scope_key or "room"))
+        return (await self._request_async("GET", "room_quests", f"select=quest_id,progress,status&room_id=eq.{rid}&scope_key=eq.{sc}")) or []
+
+    async def fetch_my_trades_async(self, room_id, player_id):
+        rid = urllib.parse.quote(str(room_id))
+        pid = urllib.parse.quote(str(player_id))
+        q = f"select=*&room_id=eq.{rid}&or=(to_player_id.eq.{pid},from_player_id.eq.{pid})&order=created_at.desc&limit=20"
+        return (await self._request_async("GET", "room_trades", q)) or []
+
+    async def update_trade_status_async(self, trade_id, status):
+        tid = urllib.parse.quote(str(trade_id))
+        await self._request_async("PATCH", "room_trades", f"id=eq.{tid}", body={"status": status}, prefer="return=minimal")
