@@ -6,7 +6,10 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[('assets', 'assets')],
-    hiddenimports=[],
+    hiddenimports=[
+        'faith.net', 'faith.net.config', 'faith.net.supabase_client', 'faith.net.sync',
+        'faith.entities.npc', 'faith.world.quests',
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

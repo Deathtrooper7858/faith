@@ -7,7 +7,7 @@ import pygame
 
 from . import audio, items, save, settings as S
 from .entities.drops import scatter
-from .entities.npc import build_world_npcs
+from .entities.npc import build_world_settlements
 from .entities.player import Player
 from .fx import lighting
 from .inventory import ItemStack
@@ -109,8 +109,10 @@ class Game:
         self.chat_ui = menus.ChatOverlay()
         self.npc_dialog = menus.NPCDialogOverlay()
         self.quest_ui = menus.QuestPartyOverlay()
+        self.world_map = menus.WorldMapOverlay()
         self.quests = QuestManager()
         self.npcs = []
+        self.settlements = []
         self._mp_future = None
         self._mp_action = None
         self._mp_list_future = None
@@ -322,7 +324,7 @@ class Game:
         self.level.ensure(self.player.x, self.player.y, 2, budget=25)
         self.cam = [self.player.x - S.SCREEN_W / 2, self.player.y - 24 - S.SCREEN_H / 2]
         self.hud.minimap.reset(self.level, (int(self.player.x // TS), int(self.player.y // TS)))
-        self.npcs = build_world_npcs(self.overworld)
+        self.npcs, self.settlements = build_world_settlements(self.overworld)
         self.last_day = self.day
         self.autosave_t = S.AUTOSAVE_SECONDS
         self.was_night = self.level_darkness() > 110
@@ -688,7 +690,7 @@ class Game:
         if e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
             pygame.display.toggle_fullscreen()
             return
-        if e.type == pygame.KEYDOWN and e.key == pygame.K_m:
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_n:
             audio.toggle_mute()
         if self.state == "title":
             self.title.event(e)
@@ -745,6 +747,9 @@ class Game:
         if self.quest_ui.open:
             self.quest_ui.handle_event(e, self)
             return
+        if self.world_map.open:
+            self.world_map.handle_event(e)
+            return
         if self.inv_ui.open:
             self.inv_ui.handle_event(e, self)
             return
@@ -762,6 +767,8 @@ class Game:
                 self.inv_ui.show(self)
             elif k == pygame.K_j:
                 self.quest_ui.toggle()
+            elif k == pygame.K_m:
+                self.world_map.toggle()
             elif k == pygame.K_t and self.mp_session:
                 self.chat_ui.toggle_or_prompt(self.mp_session)
             elif k == pygame.K_e:
@@ -899,7 +906,7 @@ class Game:
         self.touch.update(dt, self)
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
-        if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.fade_job:
+        if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.fade_job:
             if keys[pygame.K_a] or keys[pygame.K_LEFT]: mv[0] -= 1
             if keys[pygame.K_d] or keys[pygame.K_RIGHT]: mv[0] += 1
             if keys[pygame.K_w] or keys[pygame.K_UP]: mv[1] -= 1
@@ -1004,7 +1011,7 @@ class Game:
         # Gestión y dibujado de cursor en PC
         if not self.touch.enabled:
             in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls
-                       or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open
+                       or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open
                        or (self.player and self.player.dead))
             if in_menu:
                 self.set_mouse_visible(True)
@@ -1083,12 +1090,15 @@ class Game:
                 badge = f"{rname} [{rcode}] · {self.mp_session.status_text}"
                 W.text(scr, badge, (S.SCREEN_W // 2, 10), 20, (170, 230, 255), "midtop")
                 self.chat_ui.draw(scr, self.mp_session.chat_messages, is_apk=self.touch.is_apk)
+            menus.draw_active_quests_hud(scr, self.quests, is_apk=self.touch.is_apk)
             if self.inv_ui.open:
                 self.inv_ui.draw(scr, self, 1 / 60.0)
             if self.npc_dialog.open:
                 self.npc_dialog.draw(scr, self)
             if self.quest_ui.open:
                 self.quest_ui.draw(scr, self)
+            if self.world_map.open:
+                self.world_map.draw(scr, self)
             if self.touch.is_apk and self.touch.enabled:
                 self.touch.draw(scr, self)
         else:

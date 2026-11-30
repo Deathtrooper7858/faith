@@ -157,6 +157,7 @@ class MultiplayerSession:
 
     def load_initial_state(self, game):
         """Carga estado del jugador y del mundo actual al entrar a la sala."""
+        self.client.check_nickname_available(self.room_id, self.player_id, self.nickname)
         loc = level_loc_key(game.level)
         saved_player = self.client.fetch_my_player(self.room_id, self.player_id)
         if saved_player:

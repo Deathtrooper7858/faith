@@ -73,7 +73,7 @@ public class MainActivity extends BridgeActivity {
                 settings.setAllowFileAccess(true);
                 settings.setAllowContentAccess(true);
                 settings.setRenderPriority(WebSettings.RenderPriority.HIGH);
-                settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
                 webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 webView.setVerticalScrollBarEnabled(false);

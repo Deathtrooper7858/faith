@@ -74,6 +74,7 @@ class TouchControls:
             {"id": "quests", "pos": (S.SCREEN_W - 56, 336), "r": 28, "label": "MISIONES", "color": (230, 185, 90)},
             {"id": "pause", "pos": (S.SCREEN_W - 44, 42), "r": 22, "label": "||", "color": (130, 140, 160)},
             {"id": "chat", "pos": (S.SCREEN_W - 100, 42), "r": 22, "label": "CHAT", "color": (90, 185, 225)},
+            {"id": "map", "pos": (S.SCREEN_W - 156, 42), "r": 22, "label": "MAPA", "color": (120, 195, 130)},
         ]
         
         # Botones presionados actualmente
@@ -298,6 +299,9 @@ class TouchControls:
         elif bid == "quests":
             if getattr(game, "quest_ui", None):
                 game.quest_ui.toggle()
+        elif bid == "map":
+            if getattr(game, "world_map", None):
+                game.world_map.toggle()
         elif bid == "chat":
             if getattr(game, "mp_session", None) and getattr(game, "chat_ui", None):
                 game.chat_ui.toggle_or_prompt(game.mp_session)

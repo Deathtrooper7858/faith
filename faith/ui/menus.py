@@ -756,3 +756,142 @@ class QuestPartyOverlay:
         if self.status:
             W.text(surf, self.status, (rx, 515), 18, S.C_GOLD)
 
+
+def draw_active_quests_hud(surf, quests, is_apk=False):
+    """Muestra las misiones activas aceptadas y su progreso en el HUD."""
+    if not quests or not quests.active:
+        return
+    from ..world.quests import QUESTS
+    items_list = list(quests.active.items())[:4]
+    w = 248 if not is_apk else 215
+    h = 28 + len(items_list) * 38
+    x = S.SCREEN_W - w - 14
+    y = 78 if is_apk else 94
+    W.panel(surf, (x, y, w, h), 145, 10, (82, 92, 128), (14, 16, 26), shadow=False)
+    W.text(surf, "Misiones activas [J]", (x + 10, y + 6), 17, S.C_GOLD)
+    for i, (qid, prog) in enumerate(items_list):
+        q = QUESTS.get(qid)
+        if not q:
+            continue
+        qy = y + 28 + i * 38
+        ready = prog >= q["goal"]
+        col = S.C_GOOD if ready else S.C_TEXT
+        W.text(surf, f"{q['title'][:22]}", (x + 10, qy), 15, col)
+        W.text(surf, f"{prog}/{q['goal']}" + (" !" if ready else ""), (x + w - 10, qy), 15, S.C_GOOD if ready else S.C_DIM, "topright")
+        W.bar(surf, x + 10, qy + 20, w - 20, 6, prog / max(1, q["goal"]), S.C_GOOD if ready else S.C_GOLD)
+
+
+class WorldMapOverlay:
+    """Mapa desplegable con tecla M: biomas, aldeas, castillos, ciudades, cuevas y estructuras."""
+
+    def __init__(self):
+        self.open = False
+        self._terrain_surf = None
+        self._last_center = None
+
+    def toggle(self):
+        self.open = not self.open
+        if self.open:
+            self._last_center = None
+
+    def handle_event(self, e):
+        if not self.open:
+            return False
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_m, pygame.K_ESCAPE):
+            self.open = False
+            return True
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            w, h = 760, 560
+            x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+            if pygame.Rect(x + w - 100, y + 14, 84, 32).collidepoint(e.pos):
+                self.open = False
+                return True
+        return False
+
+    def draw(self, surf, game):
+        if not self.open or not game.player:
+            return
+        from ..world import terrain as T
+        surf.blit(_dim(185, (4, 6, 14)), (0, 0))
+        w, h = 760, 560
+        x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        W.panel(surf, (x, y, w, h), 244, 16)
+        W.text(surf, "MAPA DEL MUNDO [M]", (x + 24, y + 16), 30, S.C_GOLD)
+        W.Button("Cerrar", (x + w - 100, y + 14, 84, 32), lambda: None).draw(surf)
+
+        mw, mh = 712, 430
+        mx, my = x + 24, y + 60
+        px_tile = int(game.player.x // S.TILE)
+        py_tile = int(game.player.y // S.TILE)
+        span = 54  # +-54 casillas alrededor del jugador
+
+        if self._terrain_surf is None or self._last_center != (px_tile // 4, py_tile // 4, game.level.is_cave):
+            self._last_center = (px_tile // 4, py_tile // 4, game.level.is_cave)
+            grid = pygame.Surface((span * 2, span * 2))
+            colors = T.MINIMAP_COLORS
+            for dy in range(-span, span):
+                for dx in range(-span, span):
+                    t = game.level.tile(px_tile + dx, py_tile + dy)
+                    grid.set_at((dx + span, dy + span), colors.get(t, (40, 44, 56)))
+            self._terrain_surf = pygame.transform.scale(grid, (mw, mh))
+
+        surf.blit(self._terrain_surf, (mx, my))
+        pygame.draw.rect(surf, S.C_PANEL_EDGE, (mx, my, mw, mh), 2)
+
+        def to_map(tx, ty):
+            rx = (tx - px_tile + span) / (span * 2)
+            ry = (ty - py_tile + span) / (span * 2)
+            return int(mx + rx * mw), int(my + ry * mh)
+
+        # Estructuras construidas
+        for (stx, sty), st in game.level.structs.items():
+            if abs(stx - px_tile) < span and abs(sty - py_tile) < span:
+                sx, sy = to_map(stx, sty)
+                col = (245, 210, 90) if st.kind in ("bed", "chest", "crafting_table", "oven") else (180, 185, 200)
+                pygame.draw.rect(surf, col, (sx - 2, sy - 2, 5, 5))
+
+        # Cuevas cercanas
+        for ch in game.level.chunks.values():
+            for o in ch.objects:
+                if o.kind == "cavedoor":
+                    otx, oty = int(o.x // S.TILE), int(o.y // S.TILE)
+                    if abs(otx - px_tile) < span and abs(oty - py_tile) < span:
+                        sx, sy = to_map(otx, oty)
+                        pygame.draw.circle(surf, (185, 110, 255), (sx, sy), 5)
+
+        # Aldeas, Castillos y Ciudades + NPCs (solo superficie)
+        if not game.level.is_cave:
+            for st in getattr(game, "settlements", []):
+                sx, sy = to_map(st["tx"], st["ty"])
+                sx = max(mx + 14, min(mx + mw - 14, sx))
+                sy = max(my + 14, min(my + mh - 14, sy))
+                pygame.draw.rect(surf, S.C_GOLD, (sx - 6, sy - 6, 12, 12), border_radius=3)
+                W.text(surf, f"{st['kind']}: {st['name']}", (sx, sy - 10), 15, S.C_GOLD, "midbottom")
+            for npc in getattr(game, "npcs", []):
+                ntx, nty = int(npc.x // S.TILE), int(npc.y // S.TILE)
+                if abs(ntx - px_tile) < span and abs(nty - py_tile) < span:
+                    sx, sy = to_map(ntx, nty)
+                    pygame.draw.circle(surf, (110, 245, 145), (sx, sy), 4)
+
+        # Jugadores remotos y jugador local
+        if game.mp_session:
+            for rp in game.mp_session.active_remotes(game.level):
+                rtx, rty = int(rp.x // S.TILE), int(rp.y // S.TILE)
+                if abs(rtx - px_tile) < span and abs(rty - py_tile) < span:
+                    sx, sy = to_map(rtx, rty)
+                    pygame.draw.circle(surf, (110, 210, 255), (sx, sy), 5)
+                    W.text(surf, rp.nickname, (sx, sy - 8), 14, (170, 230, 255), "midbottom")
+
+        cx_m, cy_m = to_map(px_tile, py_tile)
+        pygame.draw.circle(surf, (255, 255, 255), (cx_m, cy_m), 6)
+        pygame.draw.circle(surf, (235, 70, 70), (cx_m, cy_m), 4)
+
+        W.text(
+            surf,
+            "Rojo/Blanco: Tú  ·  Dorado: Aldeas/Castillos/Ciudades  ·  Verde: NPCs  ·  Morado: Cuevas  ·  [N] Silenciar",
+            (x + w // 2, y + h - 22),
+            16,
+            S.C_DIM,
+            "midbottom",
+        )
+

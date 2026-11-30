@@ -286,6 +286,21 @@ class SupabaseRestClient:
         )
 
     # ── Jugadores ──────────────────────────────────────────────────────────
+    def check_nickname_available(self, room_id, player_id, nickname):
+        """Verifica que no exista otro jugador en línea con el mismo apodo o ID en la sala."""
+        rid = urllib.parse.quote(str(room_id))
+        pid = urllib.parse.quote(str(player_id))
+        nick = urllib.parse.quote((nickname or "").strip())
+        if not nick:
+            raise SupabaseError("Debes elegir un apodo válido.")
+        rows = self._request_sync(
+            "GET",
+            "room_players",
+            f"select=player_id,nickname&room_id=eq.{rid}&is_online=eq.true&nickname=ilike.{nick}&player_id=neq.{pid}&limit=1",
+        ) or []
+        if rows:
+            raise SupabaseError(f"El apodo '{nickname}' ya está en uso en esta sala. Elige otro.")
+
     def upsert_player(self, room_id, player_state):
         payload = dict(player_state)
         payload["room_id"] = str(room_id)
