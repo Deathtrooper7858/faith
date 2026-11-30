@@ -3,6 +3,7 @@
   "appName": "Faith of Surviving",
   "webDir": "build/web",
   "server": {
+    "hostname": "faith.app",
     "androidScheme": "https",
     "allowNavigation": ["*"]
   },

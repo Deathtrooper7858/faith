@@ -4,7 +4,6 @@ Usa conexiones HTTPS persistentes en un pool en segundo plano en escritorio,
 y puente asyncio/fetch en Pygbag (WebAssembly / Android WebView).
 """
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import random
@@ -58,7 +57,11 @@ class SupabaseRestClient:
         self._base_path = (parsed.path or "").rstrip("/") if parsed else ""
         self._is_web = sys.platform == "emscripten"
         self._local = threading.local()
-        self._executor = None if self._is_web else ThreadPoolExecutor(max_workers=2, thread_name_prefix="supabase-net")
+        if self._is_web:
+            self._executor = None
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="supabase-net")
         self._closed = False
         self.access_token = None
 
