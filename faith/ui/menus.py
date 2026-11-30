@@ -39,21 +39,24 @@ def _dim(alpha, color=(4, 6, 14)):
 
 
 class Title:
-    def __init__(self, has_save, on_new, on_continue, on_quit, on_controls, on_multiplayer=None):
+    def __init__(self, has_save, on_new, on_continue, on_quit, on_controls, on_multiplayer=None, on_lore=None):
         cx = S.SCREEN_W // 2
-        y = 310 if has_save else 330
+        y = 286 if has_save else 306
         self.buttons = []
         if has_save:
-            self.buttons.append(W.Button("Continuar (Local)", (cx - 160, y, 320, 48), on_continue))
-            y += 58
-        self.buttons.append(W.Button("Nueva partida (Local)", (cx - 160, y, 320, 48), on_new))
-        y += 58
+            self.buttons.append(W.Button("Continuar (Local)", (cx - 160, y, 320, 44), on_continue))
+            y += 52
+        self.buttons.append(W.Button("Nueva partida (Local)", (cx - 160, y, 320, 44), on_new))
+        y += 52
         if on_multiplayer:
-            self.buttons.append(W.Button("Multijugador (En línea)", (cx - 160, y, 320, 48), on_multiplayer))
-            y += 58
-        self.buttons.append(W.Button("Opciones / Controles", (cx - 160, y, 320, 48), on_controls))
-        y += 58
-        self.buttons.append(W.Button("Salir", (cx - 160, y, 320, 48), on_quit))
+            self.buttons.append(W.Button("Multijugador (En línea)", (cx - 160, y, 320, 44), on_multiplayer))
+            y += 52
+        self.buttons.append(W.Button("Opciones / Controles", (cx - 160, y, 320, 44), on_controls))
+        y += 52
+        if on_lore:
+            self.buttons.append(W.Button("Historia / Lore", (cx - 160, y, 320, 44), on_lore))
+            y += 52
+        self.buttons.append(W.Button("Salir", (cx - 160, y, 320, 44), on_quit))
         self.t = 0.0
 
     def update(self, dt):
@@ -84,8 +87,8 @@ class Title:
         bob = math.sin(self.t * 1.6) * 4
         W.text(surf, "FAITH", (cx, 88 + bob), 124, (255, 226, 130), "midtop")
         W.text(surf, "OF SURVIVING", (cx, 198 + bob), 52, (236, 236, 244), "midtop")
-        btn_h = len(self.buttons) * 58 + 26
-        W.panel(surf, (cx - 186, 294, 372, btn_h), 220, 18)
+        btn_h = len(self.buttons) * 52 + 24
+        W.panel(surf, (cx - 186, 272, 372, btn_h), 220, 18)
         for b in self.buttons:
             b.draw(surf)
         tip = TIPS[int(self.t / 6) % len(TIPS)]
@@ -529,7 +532,7 @@ class ChatOverlay:
 
 
 class NPCDialogOverlay:
-    """Diálogo interactivo con NPCs de aldeas y puntos de interés."""
+    """Diálogo interactivo con NPCs: cadena de misiones y tienda por Gemas."""
 
     def __init__(self):
         self.npc = None
@@ -556,9 +559,10 @@ class NPCDialogOverlay:
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
             pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
         if pos:
-            cx, cy = S.SCREEN_W // 2, S.SCREEN_H // 2
-            act_rect = pygame.Rect(cx - 210, cy + 75, 200, 42)
-            cls_rect = pygame.Rect(cx + 10, cy + 75, 200, 42)
+            w, h = 600, 440
+            x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+            act_rect = pygame.Rect(x + 24, y + 188, 220, 38)
+            cls_rect = pygame.Rect(x + w - 120, y + 14, 96, 32)
             if cls_rect.collidepoint(pos):
                 self.close()
                 audio.play("click")
@@ -567,21 +571,39 @@ class NPCDialogOverlay:
                 self._do_action(game)
                 audio.play("click")
                 return True
+            # Botones de compra en tienda del NPC
+            for i, (item_id, qty, cost) in enumerate(getattr(self.npc, "shop", [])):
+                bx = x + 24 + i * 186
+                by = y + 365
+                if pygame.Rect(bx, by, 174, 36).collidepoint(pos):
+                    self._buy_item(game, item_id, qty, cost)
+                    audio.play("click")
+                    return True
         return False
+
+    def _buy_item(self, game, item_id, qty, cost):
+        from .. import items as item_mod
+        inv = game.player.inv
+        if inv.count("gem") < cost:
+            game.notify(f"Necesitas {cost} Gemas", S.C_BAD)
+            return
+        inv.remove("gem", cost)
+        inv.add(item_id, qty)
+        name = item_mod.ITEMS[item_id].name
+        game.notify(f"Compraste {qty}x {name} (-{cost} Gemas)", S.C_GOOD)
 
     def _do_action(self, game):
         if not self.npc:
             return
-        qid = self.npc.quest_id
+        qid = self.npc.current_quest(game.quests)
         qm = game.quests
         if qm.is_ready(qid):
             if qm.claim(qid, game.player):
-                game.notify("¡Misión completada! Recompensa recibida", S.C_GOOD)
+                game.notify("¡Misión completada! +Gemas +XP +Objetos", S.C_GOOD)
                 audio.play("levelup", 0.7)
                 if game.mp_session:
                     from ..world.quests import QUESTS
                     game.mp_session.push_quest(qid, QUESTS[qid]["goal"], "completed")
-                self.close()
         elif qid not in qm.active and qid not in qm.completed:
             if qm.accept(qid):
                 game.notify("Misión aceptada", S.C_GOLD)
@@ -591,36 +613,50 @@ class NPCDialogOverlay:
     def draw(self, surf, game):
         if not self.open:
             return
+        from .. import items as item_mod
         from ..world.quests import QUESTS
         npc = self.npc
-        q = QUESTS[npc.quest_id]
+        qid = npc.current_quest(game.quests)
+        q = QUESTS[qid]
         qm = game.quests
-        w, h = 520, 290
+        w, h = 600, 440
         x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
-        W.panel(surf, (x, y, w, h), 240, 16)
-        W.text(surf, f"{npc.name}  ·  {npc.role}", (x + 24, y + 18), 26, S.C_GOLD)
-        W.text(surf, npc.greeting, (x + 24, y + 54), 19, S.C_TEXT)
-        W.panel(surf, (x + 24, y + 88, w - 48, 112), 200, 10, (70, 76, 110), (22, 25, 38), shadow=False)
-        W.text(surf, f"Misión: {q['title']}", (x + 36, y + 98), 22, S.C_GOLD)
-        W.text(surf, q["desc"], (x + 36, y + 126), 18, S.C_TEXT)
-        prog = qm.active.get(q["id"], 0)
-        if q["id"] in qm.completed:
-            W.text(surf, "Estado: Completada", (x + 36, y + 158), 19, S.C_GOOD)
+        W.panel(surf, (x, y, w, h), 242, 16)
+        W.text(surf, f"{npc.name}  ·  {npc.role}", (x + 24, y + 18), 25, S.C_GOLD)
+        W.Button("Cerrar", (x + w - 120, y + 14, 96, 32), lambda: None).draw(surf)
+        W.text(surf, npc.greeting, (x + 24, y + 52), 18, S.C_TEXT)
+
+        W.panel(surf, (x + 24, y + 82, w - 48, 100), 205, 10, (70, 76, 110), (22, 25, 38), shadow=False)
+        W.text(surf, f"Misión: {q['title']}", (x + 36, y + 90), 20, S.C_GOLD)
+        W.text(surf, q["desc"], (x + 36, y + 114), 17, S.C_TEXT)
+        prog = qm.active.get(qid, 0)
+        if qid in qm.completed:
+            W.text(surf, "Todas las misiones de este NPC completadas", (x + 36, y + 144), 17, S.C_GOOD)
             btn_label = "Completada"
-        elif qm.is_ready(q["id"]):
-            W.text(surf, f"Progreso: {prog}/{q['goal']} (¡Lista para entregar!)", (x + 36, y + 158), 19, S.C_GOOD)
+        elif qm.is_ready(qid):
+            W.text(surf, f"Progreso: {prog}/{q['goal']} ¡Lista para reclamar!", (x + 36, y + 144), 17, S.C_GOOD)
             btn_label = "Reclamar recompensa"
-        elif q["id"] in qm.active:
-            W.text(surf, f"Progreso: {prog}/{q['goal']}", (x + 36, y + 158), 19, (170, 225, 255))
+        elif qid in qm.active:
+            W.text(surf, f"Progreso: {prog}/{q['goal']}  ·  +{q['gems']} Gemas, +{q['xp']} XP", (x + 36, y + 144), 17, (170, 225, 255))
             btn_label = "En progreso"
         else:
-            rews = ", ".join(f"{n}x {it}" for it, n in q["rewards"])
-            W.text(surf, f"Recompensa: {rews}", (x + 36, y + 158), 18, S.C_DIM)
+            W.text(surf, f"Recompensa: {q['gems']} Gemas, {q['xp']} XP + objetos", (x + 36, y + 144), 17, S.C_DIM)
             btn_label = "Aceptar misión"
 
-        cx, cy = S.SCREEN_W // 2, S.SCREEN_H // 2
-        W.Button(btn_label, (cx - 210, cy + 75, 200, 42), lambda: None).draw(surf)
-        W.Button("Cerrar", (cx + 10, cy + 75, 200, 42), lambda: None).draw(surf)
+        W.Button(btn_label, (x + 24, y + 188, 220, 38), lambda: None).draw(surf)
+        W.text(surf, f"Tus Gemas: {game.player.inv.count('gem')}", (x + w - 24, y + 198), 18, (110, 238, 255), "topright")
+
+        # Sección Tienda
+        W.text(surf, "Tienda del asentamiento (compra con Gemas)", (x + 24, y + 244), 20, S.C_GOLD)
+        for i, (item_id, qty, cost) in enumerate(getattr(npc, "shop", [])):
+            bx = x + 24 + i * 186
+            by = y + 276
+            W.panel(surf, (bx, by, 174, 82), 205, 8, (70, 76, 110), (20, 24, 36), shadow=False)
+            surf.blit(item_mod.icon(item_id, 32), (bx + 10, by + 12))
+            name = item_mod.ITEMS[item_id].name
+            W.text(surf, f"{qty}x {name}"[:17], (bx + 50, by + 12), 15, S.C_TEXT)
+            W.text(surf, f"Precio: {cost} Gemas", (bx + 50, by + 34), 14, (110, 238, 255))
+            W.Button(f"Comprar ({cost})", (bx, by + 89, 174, 36), lambda: None).draw(surf)
 
 
 class QuestPartyOverlay:
@@ -746,7 +782,7 @@ def draw_active_quests_hud(surf, quests, is_apk=False):
     w = 248 if not is_apk else 206
     h = 28 + len(items_list) * 38
     x = S.SCREEN_W - w - 14
-    y = 206 if not is_apk else 202
+    y = 248 if not is_apk else 244
     W.panel(surf, (x, y, w, h), 145, 10, (82, 92, 128), (14, 16, 26), shadow=False)
     W.text(surf, "Misiones activas [J]", (x + 10, y + 6), 17, S.C_GOLD)
     for i, (qid, prog) in enumerate(items_list):
@@ -953,4 +989,156 @@ class OptionsControlsOverlay:
 
         W.Button("Restablecer", (x + 28, y + h - 52, 180, 36), lambda: None).draw(surf)
         W.text(surf, "Haz clic en una tecla para cambiarla  ·  [Esc] Cerrar", (x + w - 28, y + h - 34), 18, S.C_DIM, "midright")
+
+
+def draw_lore(surf):
+    """Muestra la historia y crónicas del mundo de Faith of Surviving."""
+    from ..world.lore import LORE_CHAPTERS
+    surf.blit(_dim(200, (4, 6, 14)), (0, 0))
+    w, h = 820, 520
+    x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+    W.panel(surf, (x, y, w, h), 244, 16)
+    W.text(surf, "CRÓNICAS DE FAITH OF SURVIVING", (S.SCREEN_W // 2, y + 20), 32, S.C_GOLD, "midtop")
+    cy = y + 74
+    for title, lines in LORE_CHAPTERS:
+        W.text(surf, title, (x + 32, cy), 23, S.C_GOLD)
+        cy += 30
+        for ln in lines:
+            W.text(surf, ln, (x + 42, cy), 18, S.C_TEXT)
+            cy += 24
+        cy += 18
+    W.text(surf, "Pulsa cualquier tecla o haz clic para volver", (S.SCREEN_W // 2, y + h - 18), 19, S.C_DIM, "midbottom")
+
+
+class TradeOverlay:
+    """Interfaz de intercambio (tradeo) directo entre jugadores en multijugador (tecla X)."""
+
+    def __init__(self):
+        self.open = False
+        self.target_idx = 0
+        self.offer_count = 1
+        self.req_item = "gem"
+        self.req_count = 5
+
+    def toggle(self):
+        self.open = not self.open
+
+    def handle_event(self, e, game):
+        if not self.open:
+            return False
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, game.keybinds.get("trade", pygame.K_x)):
+            self.open = False
+            return True
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if not pos:
+            return False
+
+        w, h = 760, 440
+        x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        if pygame.Rect(x + w - 108, y + 14, 90, 32).collidepoint(pos):
+            self.open = False
+            return True
+        if not game.mp_session:
+            return True
+
+        remotes = list(game.mp_session.remote_players.values())
+        if remotes and pygame.Rect(x + 28, y + 84, 320, 38).collidepoint(pos):
+            self.target_idx = (self.target_idx + 1) % len(remotes)
+            return True
+        if pygame.Rect(x + 28, y + 178, 320, 38).collidepoint(pos):
+            opts = ["gem", "wood", "stone", "iron-ingot", "gold-ingot", "health-potion", "bread"]
+            self.req_item = opts[(opts.index(self.req_item) + 1) % len(opts)] if self.req_item in opts else "gem"
+            return True
+        if pygame.Rect(x + 28, y + 230, 150, 38).collidepoint(pos):
+            self.req_count = 1 if self.req_count >= 20 else self.req_count + 1
+            return True
+        if remotes and pygame.Rect(x + 28, y + 286, 320, 42).collidepoint(pos):
+            held = game.player.inv.held()
+            if not held:
+                game.notify("Sostén en tu mano el objeto que quieres ofrecer", S.C_BAD)
+                return True
+            target = remotes[self.target_idx % len(remotes)]
+            game.player.inv.remove(held.id, 1)
+            game.net_client.submit(
+                game.net_client.create_trade,
+                game.mp_session.room_id,
+                game.profile["player_id"],
+                game.profile["nickname"],
+                target.player_id,
+                held.id,
+                1,
+                self.req_item,
+                self.req_count,
+            )
+            game.notify(f"Oferta enviada a {target.nickname}", S.C_GOOD)
+            return True
+
+        # Aceptar o rechazar ofertas entrantes
+        incoming = [
+            tr for tr in game.mp_session.trades
+            if tr.get("to_player_id") == game.profile["player_id"] and tr.get("status") == "pending"
+        ][:4]
+        rx = x + 380
+        for i, tr in enumerate(incoming):
+            iy = y + 90 + i * 78
+            if pygame.Rect(rx, iy + 36, 150, 30).collidepoint(pos):
+                if game.player.inv.count(tr["request_item"]) < int(tr["request_count"]):
+                    game.notify("No tienes suficientes objetos para aceptar", S.C_BAD)
+                    return True
+                game.player.inv.remove(tr["request_item"], int(tr["request_count"]))
+                game.player.inv.add(tr["offer_item"], int(tr["offer_count"]))
+                game.net_client.submit(game.net_client.update_trade_status, tr["id"], "accepted")
+                game.notify("¡Intercambio aceptado!", S.C_GOOD)
+                return True
+            if pygame.Rect(rx + 160, iy + 36, 150, 30).collidepoint(pos):
+                game.net_client.submit(game.net_client.update_trade_status, tr["id"], "rejected")
+                game.notify("Oferta rechazada", S.C_DIM)
+                return True
+        return True
+
+    def draw(self, surf, game):
+        if not self.open:
+            return
+        from .. import items as item_mod
+        surf.blit(_dim(180, (4, 6, 14)), (0, 0))
+        w, h = 760, 440
+        x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        W.panel(surf, (x, y, w, h), 244, 16)
+        W.text(surf, "INTERCAMBIO ENTRE JUGADORES [X]", (x + 28, y + 16), 28, S.C_GOLD)
+        W.Button("Cerrar", (x + w - 108, y + 14, 90, 32), lambda: None).draw(surf)
+
+        if not game.mp_session:
+            W.text(surf, "Disponible únicamente en modo Multijugador.", (x + w // 2, y + h // 2), 22, S.C_DIM, "center")
+            return
+
+        remotes = list(game.mp_session.remote_players.values())
+        tname = remotes[self.target_idx % len(remotes)].nickname if remotes else "Sin jugadores cerca"
+        W.Button(f"Para: {tname} (clic cambiar)", (x + 28, y + 84, 320, 38), lambda: None).draw(surf)
+
+        held = game.player.inv.held()
+        hname = item_mod.ITEMS[held.id].name if held else "Ninguno (selecciona en barra)"
+        W.text(surf, f"Ofreces (en mano): 1x {hname}", (x + 28, y + 140), 17, S.C_TEXT)
+        rname = item_mod.ITEMS[self.req_item].name if self.req_item in item_mod.ITEMS else self.req_item
+        W.Button(f"Pides: {rname} (clic cambiar)", (x + 28, y + 178, 320, 38), lambda: None).draw(surf)
+        W.Button(f"Cantidad: {self.req_count} (+1)", (x + 28, y + 230, 150, 38), lambda: None).draw(surf)
+        W.Button("Enviar oferta", (x + 28, y + 286, 320, 42), lambda: None).draw(surf)
+
+        rx = x + 380
+        W.text(surf, "Ofertas recibidas", (rx, y + 60), 21, S.C_GOLD)
+        incoming = [
+            tr for tr in game.mp_session.trades
+            if tr.get("to_player_id") == game.profile["player_id"] and tr.get("status") == "pending"
+        ][:4]
+        if not incoming:
+            W.text(surf, "No tienes ofertas pendientes.", (rx, y + 100), 18, S.C_DIM)
+        for i, tr in enumerate(incoming):
+            iy = y + 90 + i * 78
+            W.panel(surf, (rx, iy, 340, 70), 205, 8, (70, 76, 110), (20, 24, 36), shadow=False)
+            W.text(surf, f"{tr['from_nickname']}: {tr['offer_count']}x {tr['offer_item']} ↔ {tr['request_count']}x {tr['request_item']}", (rx + 10, iy + 8), 15, S.C_TEXT)
+            W.Button("Aceptar", (rx, iy + 36, 150, 30), lambda: None).draw(surf)
+            W.Button("Rechazar", (rx + 160, iy + 36, 150, 30), lambda: None).draw(surf)
 

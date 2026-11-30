@@ -259,7 +259,7 @@ class InventoryUI:
         inv = p.inv
         self.craft_flash = max(0.0, self.craft_flash - dt)
         surf.blit(self._dim_surface, (0, 0))
-        W.panel(surf, self.panel, 238, 16)
+        W.panel(surf, self.panel, 246, 16, (128, 142, 188), (24, 28, 44))
         mouse = pygame.mouse.get_pos()
         if hasattr(self, "close_btn"):
             hov_x = self.close_btn.collidepoint(mouse)

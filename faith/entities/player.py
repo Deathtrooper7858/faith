@@ -94,8 +94,24 @@ class Player:
         self.last_hurt = 99.0
         self.regen_acc = 0.0
         self.spawn_point = None                   # cama
+        self.level = 1
+        self.xp = 0
+        self.max_hp = S.MAX_HEALTH
         self.stats = dict(kills=0, mined=0, crafted=0, deaths=0)
         self.stamina_lock = 0.0
+
+    def gain_xp(self, amount):
+        if amount <= 0:
+            return
+        self.xp += int(amount)
+        while self.xp >= self.level * 100:
+            self.xp -= self.level * 100
+            self.level += 1
+            self.max_hp += 10
+            self.hp = min(self.max_hp, self.hp + 25)
+            self.stamina = S.MAX_STAMINA
+            if hasattr(self.host, "notify"):
+                self.host.notify(f"¡Subiste al Nivel {self.level}! (+10 Vida Máx.)", S.C_GOLD)
 
     # ── propiedades ───────────────────────────────────────────────────────
     @property
@@ -546,16 +562,23 @@ class Player:
         if not h or h.d.kind != "food" or self.eat_cd > 0:
             return False
         d = h.d
-        food, drink, hp = d.get("food", 0), d.get("drink", 0), d.get("hp", 0)
-        useful = (food and self.food < S.MAX_FOOD - 1) or (drink and self.thirst < S.MAX_THIRST - 1) or (hp > 0 and self.hp < S.MAX_HEALTH - 1)
+        food, drink, hp, stam = d.get("food", 0), d.get("drink", 0), d.get("hp", 0), d.get("stamina", 0)
+        useful = (
+            (food and self.food < S.MAX_FOOD - 1)
+            or (drink and self.thirst < S.MAX_THIRST - 1)
+            or (hp > 0 and self.hp < self.max_hp - 1)
+            or (stam > 0 and self.stamina < S.MAX_STAMINA - 1)
+        )
         if not useful:
             self.host.notify("No lo necesitas ahora", S.C_DIM)
             self.eat_cd = 0.4
             return False
         self.food = min(S.MAX_FOOD, self.food + food)
         self.thirst = min(S.MAX_THIRST, self.thirst + drink)
+        if stam > 0:
+            self.stamina = min(S.MAX_STAMINA, self.stamina + stam)
         if hp > 0:
-            self.hp = min(S.MAX_HEALTH, self.hp + hp)
+            self.hp = min(self.max_hp, self.hp + hp)
         elif hp < 0:
             self.hp += hp
             self.host.notify("Carne cruda… mejor cocínala", S.C_BAD)
@@ -665,13 +688,16 @@ class Player:
 
     # ── guardado ──────────────────────────────────────────────────────────
     def to_json(self):
-        return {"x": self.x, "y": self.y, "hp": self.hp, "food": self.food, "thirst": self.thirst,
-                "stamina": self.stamina, "inv": self.inv.to_json(), "stats": self.stats,
-                "bed": self.spawn_point}
+        return {"x": self.x, "y": self.y, "hp": self.hp, "max_hp": self.max_hp, "food": self.food,
+                "thirst": self.thirst, "stamina": self.stamina, "level": self.level, "xp": self.xp,
+                "inv": self.inv.to_json(), "stats": self.stats, "bed": self.spawn_point}
 
     def load_json(self, d):
         self.x, self.y = float(d.get("x", 0)), float(d.get("y", 0))
-        self.hp = float(d.get("hp", S.MAX_HEALTH))
+        self.level = int(d.get("level", 1))
+        self.xp = int(d.get("xp", 0))
+        self.max_hp = float(d.get("max_hp", S.MAX_HEALTH + (self.level - 1) * 10))
+        self.hp = float(d.get("hp", self.max_hp))
         self.food = float(d.get("food", S.MAX_FOOD))
         self.thirst = float(d.get("thirst", S.MAX_THIRST))
         self.stamina = float(d.get("stamina", S.MAX_STAMINA))

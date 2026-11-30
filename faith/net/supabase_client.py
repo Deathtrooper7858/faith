@@ -527,3 +527,29 @@ class SupabaseRestClient:
         rid = urllib.parse.quote(str(room_id))
         sc = urllib.parse.quote(str(scope_key or "room"))
         return self._request_sync("GET", "room_quests", f"select=quest_id,progress,status&room_id=eq.{rid}&scope_key=eq.{sc}") or []
+
+    # ── Tradeo entre jugadores ─────────────────────────────────────────────
+    def create_trade(self, room_id, from_pid, from_nick, to_pid, offer_item, offer_count, request_item, request_count):
+        row = {
+            "room_id": str(room_id),
+            "from_player_id": str(from_pid),
+            "from_nickname": str(from_nick)[:18],
+            "to_player_id": str(to_pid),
+            "offer_item": str(offer_item),
+            "offer_count": max(1, int(offer_count)),
+            "request_item": str(request_item),
+            "request_count": max(1, int(request_count)),
+            "status": "pending",
+        }
+        res = self._request_sync("POST", "room_trades", body=row, prefer="return=representation")
+        return res[0] if res else None
+
+    def fetch_my_trades(self, room_id, player_id):
+        rid = urllib.parse.quote(str(room_id))
+        pid = urllib.parse.quote(str(player_id))
+        q = f"select=*&room_id=eq.{rid}&or=(to_player_id.eq.{pid},from_player_id.eq.{pid})&order=created_at.desc&limit=20"
+        return self._request_sync("GET", "room_trades", q) or []
+
+    def update_trade_status(self, trade_id, status):
+        tid = urllib.parse.quote(str(trade_id))
+        self._request_sync("PATCH", "room_trades", f"id=eq.{tid}", body={"status": status}, prefer="return=minimal")

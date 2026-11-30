@@ -72,6 +72,7 @@ class TouchControls:
             {"id": "eat", "pos": (S.SCREEN_W - 192, S.SCREEN_H - 196), "r": 29, "label": "COMER", "color": (100, 190, 120)},
             {"id": "inv", "pos": (S.SCREEN_W - 56, 260), "r": 32, "label": "MOCHILA", "color": (160, 130, 200)},
             {"id": "quests", "pos": (S.SCREEN_W - 56, 336), "r": 28, "label": "MISIONES", "color": (230, 185, 90)},
+            {"id": "trade", "pos": (S.SCREEN_W - 56, 404), "r": 26, "label": "TRADE", "color": (85, 205, 190)},
             {"id": "pause", "pos": (S.SCREEN_W - 44, 42), "r": 22, "label": "||", "color": (130, 140, 160)},
             {"id": "chat", "pos": (S.SCREEN_W - 100, 42), "r": 22, "label": "CHAT", "color": (90, 185, 225)},
             {"id": "map", "pos": (S.SCREEN_W - 156, 42), "r": 22, "label": "MAPA", "color": (120, 195, 130)},
@@ -143,7 +144,8 @@ class TouchControls:
             return True
 
         # Si alguna interfaz está abierta o juego en pausa, no capturar controles de movimiento
-        if game.state != "play" or game.inv_ui.open or game.npc_dialog.open or game.quest_ui.open or game.world_map.open:
+        if (game.state != "play" or game.inv_ui.open or game.npc_dialog.open
+                or game.quest_ui.open or game.world_map.open or getattr(game, "trade_ui", None) and game.trade_ui.open):
             return False
 
         # Eventos Multi-Touch nativos
@@ -299,6 +301,9 @@ class TouchControls:
         elif bid == "quests":
             if getattr(game, "quest_ui", None):
                 game.quest_ui.toggle()
+        elif bid == "trade":
+            if getattr(game, "trade_ui", None):
+                game.trade_ui.toggle()
         elif bid == "map":
             if getattr(game, "world_map", None):
                 game.world_map.toggle()

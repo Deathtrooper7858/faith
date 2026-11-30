@@ -56,13 +56,18 @@ _reg("gold-ingot", "Lingote de oro", O + "gold-ingot.png")
 _reg("sand", "Arena", "@sand")
 _reg("glass", "Vidrio", O + "glass.png")
 _reg("bottle", "Botella vacía", O + "bottle.png")
+_reg("gem", "Gema de Fe", O + "gem.png", stack=999)
+_reg("amulet", "Amuleto de Fe", O + "amulet.png", stack=16)
 
 # ── Comida y bebida ──────────────────────────────────────────────────────────
 _reg("apple", "Manzana", O + "apple.png", "food", food=12, hp=2)
 _reg("green-apple", "Manzana verde", O + "green-apple.png", "food", food=18, hp=4)
+_reg("bread", "Pan dorado", O + "bread.png", "food", food=34, hp=6, stack=32)
 _reg("meat", "Carne cruda", O + "meat.png", "food", food=8, hp=-3)
 _reg("cooked-meat", "Carne asada", "@cooked-meat", "food", food=46, hp=10)
 _reg("bwater", "Botella de agua", O + "bwater.png", "food", food=0, drink=55, returns="bottle")
+_reg("health-potion", "Poción de vida", O + "health-potion.png", "food", food=5, hp=45, stack=16)
+_reg("energy-elixir", "Elixir de energía", O + "energy-elixir.png", "food", food=10, drink=40, stamina=60, stack=16)
 
 # ── Herramientas por nivel ───────────────────────────────────────────────────
 TIERS = {
@@ -93,6 +98,8 @@ for _tool, _icons in TOOL_ICONS.items():
 
 _reg("katana", "Katana ancestral", O + "katana.png", "tool", stack=1, tool="sword", tier=3,
      tier_name="iron", power=1.0, dur=320, dmg=27, cd=330, rare=True)
+_reg("steel-sword", "Espada de acero", O + "steel-sword.png", "tool", stack=1, tool="sword", tier=3,
+     tier_name="iron", power=1.0, dur=340, dmg=24, cd=380, rare=True)
 _reg("bow", "Arco", O + "bow.png", "tool", stack=1, tool="bow", tier=1, tier_name="wood",
      power=0.0, dur=160, dmg=15, cd=620, ranged=True)
 _reg("arrow", "Flecha", O + "arrow.png", "ammo", stack=99)
@@ -258,6 +265,10 @@ _rec("fence", 2, {"stick": 4, "plank": 1}, "table", "build")
 
 # Horno (el combustible se consume como ingrediente)
 _rec("cooked-meat", 1, {"meat": 1, "wood": 1}, "oven", "cook")
+_rec("bread", 1, {"fiber": 3, "wood": 1}, "oven", "cook")
+_rec("health-potion", 1, {"rose": 2, "bwater": 1}, "table", "basic")
+_rec("energy-elixir", 1, {"apple": 2, "bwater": 1}, "table", "basic")
+_rec("steel-sword", 1, {"iron-ingot": 4, "coal": 2, "stick": 1}, "table", "combat")
 _rec("iron-ingot", 1, {"iron-ore": 1, "coal": 1}, "oven", "cook")
 _rec("gold-ingot", 1, {"gold-ore": 1, "coal": 1}, "oven", "cook")
 _rec("glass", 1, {"sand": 2, "coal": 1}, "oven", "cook")

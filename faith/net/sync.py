@@ -128,6 +128,7 @@ class MultiplayerSession:
         self.my_party = None
         self.party_members = []
         self.all_parties = []
+        self.trades = []
 
         self._player_timer = 0.0
         self._world_timer = 0.0
@@ -140,6 +141,7 @@ class MultiplayerSession:
         self._world_future = None
         self._chat_future = None
         self._party_future = None
+        self._trade_future = None
         self._delta_future = None
 
         # Caché por nivel para enviar únicamente deltas
@@ -425,6 +427,20 @@ class MultiplayerSession:
                 self.last_error = str(ex)
             self._party_future = None
 
+        if self._trade_future and self._trade_future.done():
+            try:
+                trows = self._trade_future.result() or []
+                self.trades = trows
+                # Si una oferta nuestra fue aceptada, entregar/recibir objetos y marcarla claimed
+                for tr in trows:
+                    if tr.get("from_player_id") == self.player_id and tr.get("status") == "accepted" and game.player:
+                        game.player.inv.add(tr["request_item"], int(tr["request_count"]))
+                        game.notify(f"Intercambio completado con éxito (+{tr['request_count']}x {tr['request_item']})", S.C_GOOD)
+                        self.client.submit(self.client.update_trade_status, tr["id"], "claimed")
+            except Exception as ex:
+                self.last_error = str(ex)
+            self._trade_future = None
+
         # Detectar y enviar deltas locales de forma periódica (evita serializar a 60 FPS)
         self._delta_timer -= dt
         if self._delta_timer <= 0:
@@ -468,6 +484,8 @@ class MultiplayerSession:
                     lambda: (self.client.fetch_party_state(self.room_id, self.player_id),
                              self.client.fetch_quests(self.room_id, sc))
                 )
+            if self._trade_future is None:
+                self._trade_future = self.client.submit(self.client.fetch_my_trades, self.room_id, self.player_id)
 
         # Persistir tiempo transcurrido de la sala
         self._elapsed_timer -= dt

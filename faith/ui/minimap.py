@@ -72,10 +72,23 @@ class Minimap:
         oy = (pty - self.center[1] - 0.5 + RADIUS) * SCALE
         self.view.fill((10, 10, 14))
         self.view.blit(self.out, (int(size / 2 - ox - SCALE / 2), int(size / 2 - oy - SCALE / 2)))
-        # estructuras y minerales conocidos
         surf.blit(self.view, (x, y))
-        # jugador
         cx, cy = x + size // 2, y + size // 2
+        # estructuras del mundo y construcciones del jugador
+        for (stx, sty), st in level.structs.items():
+            sx = (stx + 0.5 - ptx) * SCALE
+            sy = (sty + 0.5 - pty) * SCALE
+            if abs(sx) < size / 2 - 2 and abs(sy) < size / 2 - 2:
+                if st.kind == "stone_wall":
+                    col = (165, 172, 188)
+                elif st.kind in ("wood_wall", "fence", "door"):
+                    col = (196, 142, 84)
+                elif st.kind == "torch":
+                    col = (255, 185, 80)
+                else:
+                    col = (255, 220, 96)
+                pygame.draw.rect(surf, col, (int(cx + sx) - 1, int(cy + sy) - 1, max(2, SCALE - 1), max(2, SCALE - 1)))
+        # jugador
         pulse = 1 + int(time_s * 3) % 2
         pygame.draw.circle(surf, (0, 0, 0), (cx, cy), 5)
         pygame.draw.circle(surf, (255, 240, 120), (cx, cy), 3 + (pulse - 1))

@@ -10,15 +10,25 @@ from . import drops as _drops  # noqa: F401
 TS = S.TILE
 
 NPC_DEFS = [
-    {"id": "guide", "name": "Aldeano Guía", "role": "Aldea del Refugio", "quest": "gather_wood",
+    {"id": "guide", "name": "Aldeano Guía", "role": "Aldea del Refugio",
+     "quests": ["gather_wood", "gather_fiber", "gather_apples"],
+     "shop": [("apple", 2, 4), ("bread", 1, 8), ("torch", 2, 5)],
      "offset": (400, -288), "greeting": "¡Bienvenido a la Aldea! Necesitamos madera para reforzarla."},
-    {"id": "smith", "name": "Herrero", "role": "Aldea del Refugio", "quest": "stone_tools",
+    {"id": "smith", "name": "Herrero", "role": "Aldea del Refugio",
+     "quests": ["stone_tools", "forge_coal", "steel_mastery"],
+     "shop": [("stone-pickaxe", 1, 14), ("iron-ingot", 1, 10), ("arrow", 6, 8)],
      "offset": (480, -288), "greeting": "La fragua de la aldea necesita piedra buena. ¿Puedes ayudar?"},
-    {"id": "hunter", "name": "Cazador", "role": "Puesto de Cazadores", "quest": "hunt_skeletons",
+    {"id": "hunter", "name": "Cazador", "role": "Puesto de Cazadores",
+     "quests": ["hunt_skeletons", "collect_bones", "slayer_trial"],
+     "shop": [("cooked-meat", 1, 7), ("arrow", 8, 9), ("energy-elixir", 1, 12)],
      "offset": (-1056, 912), "greeting": "Los no-muertos acechan al caer el sol. Mantente alerta."},
-    {"id": "miner", "name": "Minero", "role": "Castillo de Piedra", "quest": "cave_iron",
+    {"id": "miner", "name": "Minero", "role": "Castillo de Piedra",
+     "quests": ["cave_iron", "gold_vein", "deep_expedition"],
+     "shop": [("torch", 4, 6), ("coal", 3, 7), ("iron-pickaxe", 1, 24)],
      "offset": (1536, 864), "greeting": "Este castillo protege las minas. Trae hierro de las cuevas."},
-    {"id": "healer", "name": "Curandero", "role": "Ciudad del Santuario", "quest": "alchemist_herbs",
+    {"id": "healer", "name": "Curandero", "role": "Ciudad del Santuario",
+     "quests": ["alchemist_herbs", "rose_essence", "leather_satchels"],
+     "shop": [("health-potion", 1, 15), ("energy-elixir", 1, 12), ("bwater", 1, 6)],
      "offset": (-1440, -960), "greeting": "En nuestra ciudad preparamos suministros con fibras vegetales."},
 ]
 
@@ -148,11 +158,20 @@ class NPC:
         self.id = spec["id"]
         self.name = spec["name"]
         self.role = spec["role"]
-        self.quest_id = spec["quest"]
+        self.quests = list(spec.get("quests") or [])
+        self.quest_id = self.quests[0] if self.quests else spec.get("quest", "")
+        self.shop = list(spec.get("shop") or [])
         self.greeting = spec["greeting"]
         self.x = float(x)
         self.y = float(y)
         self.t = 0.0
+
+    def current_quest(self, qm):
+        """Devuelve la primera misión no completada de la cadena del NPC."""
+        for qid in self.quests:
+            if qid not in qm.completed:
+                return qid
+        return self.quests[-1] if self.quests else self.quest_id
 
     @property
     def sort_y(self):
@@ -174,8 +193,8 @@ class NPC:
         W.text(surf, self.name, (int(sx), tag_y), 18, S.C_GOLD, "midbottom")
 
         if quests is not None:
-            qid = self.quest_id
-            if qid not in quests.completed:
+            qid = self.current_quest(quests)
+            if qid and qid not in quests.completed:
                 if quests.is_ready(qid):
                     W.text(surf, "?", (int(sx), tag_y - 20), 26, (90, 245, 130), "midbottom")
                 elif qid not in quests.active:

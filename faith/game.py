@@ -75,6 +75,7 @@ class Game:
         self.running = True
         self.debug = False
         self.show_controls = False
+        self.show_lore = False
         self.seed = 0
         self.level = None
         self.overworld = None
@@ -111,6 +112,7 @@ class Game:
         self.npc_dialog = menus.NPCDialogOverlay()
         self.quest_ui = menus.QuestPartyOverlay()
         self.world_map = menus.WorldMapOverlay()
+        self.trade_ui = menus.TradeOverlay()
         self.keybinds = KB.load_keybinds()
         self.options_ui = menus.OptionsControlsOverlay(
             self.keybinds, KB.save_keybinds, lambda: setattr(self, "show_controls", False)
@@ -138,7 +140,8 @@ class Game:
     def _build_menus(self):
         self.title = menus.Title(save.exists(), self.new_game, self.continue_game, self.quit,
                                  lambda: setattr(self, "show_controls", True),
-                                 on_multiplayer=self.open_multiplayer)
+                                 on_multiplayer=self.open_multiplayer,
+                                 on_lore=lambda: setattr(self, "show_lore", True))
 
     def open_multiplayer(self):
         if not self.profile.get("access_token"):
@@ -709,6 +712,10 @@ class Game:
             if self.state == "play" and not self.inv_ui.open:
                 self.state = "paused"
             return
+        if self.show_lore:
+            if e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) or (hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN):
+                self.show_lore = False
+            return
         if self.show_controls:
             self.options_ui.handle_event(e)
             return
@@ -775,6 +782,9 @@ class Game:
         if self.world_map.open:
             self.world_map.handle_event(e)
             return
+        if self.trade_ui.open:
+            self.trade_ui.handle_event(e, self)
+            return
         if self.inv_ui.open:
             self.inv_ui.handle_event(e, self)
             return
@@ -795,6 +805,8 @@ class Game:
                 self.quest_ui.toggle()
             elif k == kb["map"]:
                 self.world_map.toggle()
+            elif k == kb.get("trade", pygame.K_x):
+                self.trade_ui.toggle()
             elif k == kb["chat"] and self.mp_session:
                 self.chat_ui.toggle_or_prompt(self.mp_session)
             elif k == kb["interact"]:
@@ -932,7 +944,7 @@ class Game:
         self.touch.update(dt, self)
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
-        if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.fade_job:
+        if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.trade_ui.open and not self.fade_job:
             kb = self.keybinds
             if keys[kb["left"]] or keys[pygame.K_LEFT]: mv[0] -= 1
             if keys[kb["right"]] or keys[pygame.K_RIGHT]: mv[0] += 1
@@ -1031,6 +1043,8 @@ class Game:
                 self.pause_menu.draw(scr)
         if self.show_controls:
             self.options_ui.draw(scr)
+        if self.show_lore:
+            menus.draw_lore(scr)
         if self.fade > 0:
             self._fade_surface.fill((0, 0, 0))
             self._fade_surface.set_alpha(int(255 * self.fade))
@@ -1039,8 +1053,8 @@ class Game:
             self._draw_debug(scr)
         # Gestión y dibujado de cursor en PC
         if not self.touch.enabled:
-            in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls
-                       or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open
+            in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.show_lore
+                       or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open or self.trade_ui.open
                        or (self.player and self.player.dead))
             if in_menu:
                 self.set_mouse_visible(True)
@@ -1128,6 +1142,8 @@ class Game:
                 self.quest_ui.draw(scr, self)
             if self.world_map.open:
                 self.world_map.draw(scr, self)
+            if self.trade_ui.open:
+                self.trade_ui.draw(scr, self)
             if self.touch.is_apk and self.touch.enabled:
                 self.touch.draw(scr, self)
         else:

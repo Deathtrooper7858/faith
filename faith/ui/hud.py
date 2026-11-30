@@ -126,6 +126,10 @@ class HUD:
         p = game.player
         self._vignette(surf, p, game)
         self._vitals(surf, p)
+        gems = p.inv.count("gem")
+        W.panel(surf, (16, 208, 262, 28), 195, 8, (82, 92, 128), (16, 18, 28), shadow=False)
+        W.text(surf, f"Nv.{getattr(p, 'level', 1)} ({getattr(p, 'xp', 0)}/{getattr(p, 'level', 1)*100} XP)", (26, 214), 16, S.C_GOLD)
+        W.text(surf, f"Gemas: {gems}", (268, 214), 16, (110, 238, 255), "topright")
         self._hotbar(surf, p)
         self._clock(surf, game)
         self.minimap.draw(surf, game.level, p, (S.SCREEN_W - 236, 20), game.level.t)
@@ -145,7 +149,7 @@ class HUD:
     def _vitals(self, surf, p):
         x, y, w, h = 16, 86, 262, 118
         W.panel(surf, (x, y, w, h), 215, 12)
-        rows = [("hp", p.hp, S.MAX_HEALTH, S.C_HP), ("food", p.food, S.MAX_FOOD, S.C_FOOD),
+        rows = [("hp", p.hp, getattr(p, "max_hp", S.MAX_HEALTH), S.C_HP), ("food", p.food, S.MAX_FOOD, S.C_FOOD),
                 ("thirst", p.thirst, S.MAX_THIRST, S.C_WATER), ("stam", p.stamina, S.MAX_STAMINA, S.C_STAMINA)]
         for i, (k, v, mx, col) in enumerate(rows):
             ry = y + 14 + i * 24
