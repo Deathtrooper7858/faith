@@ -55,6 +55,10 @@ def patch_web(web_dir="build/web"):
     # 4. Add black background styling, error interceptor and auto-touch audio engagement script before </head>
     touch_helper = '''
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Faith of Surviving" />
+    <link rel="apple-touch-icon" href="/assets/icon.png" />
     <style>
     html, body, canvas {
         width: 100% !important;
@@ -87,7 +91,7 @@ def patch_web(web_dir="build/web"):
         e.preventDefault();
         return true;
     }, true);
-    window.IS_FAITH_APK = (navigator.userAgent.indexOf("Android") !== -1 || navigator.userAgent.indexOf("FaithAPK") !== -1 || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
+    window.IS_FAITH_APK = (/Android|iPhone|iPad|iPod|FaithAPK/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)) || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
     (function() {
         function unlock() {
             if (window.MM) { window.MM.UME = true; }

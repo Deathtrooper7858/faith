@@ -123,6 +123,12 @@ class Player:
 
     def on_pickup(self, item_id, count):
         self.host.toast_item(item_id, count)
+        if hasattr(self.host, "on_quest_event"):
+            self.host.on_quest_event("gather", item_id, count)
+
+    def on_kill(self, kind):
+        if hasattr(self.host, "on_quest_event"):
+            self.host.on_quest_event("kill", kind, 1)
 
     # ── movimiento ────────────────────────────────────────────────────────
     def update(self, dt, level, move, run, block=False):
@@ -400,6 +406,7 @@ class Player:
             killed = m.hurt(dmg * _rng.uniform(0.9, 1.1), ang, level, self)
             if killed:
                 self.stats["kills"] += 1
+                self.on_kill(m.kind)
             self._after_hit(wear)
             self.host.shake(2)
             return
@@ -497,6 +504,8 @@ class Player:
                 crit = _rng.random() < 0.12
                 if m.hurt(dmg * (1.6 if crit else _rng.uniform(0.9, 1.1)), ang, level, self, knock=1.2):
                     self.stats["kills"] += 1
+                    self.on_kill(m.kind)
+                self.on_kill(m.kind)
                 if crit:
                     level.fx.ring(bx, by, (255, 220, 120))
                 hit_any = True

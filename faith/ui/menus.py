@@ -79,16 +79,18 @@ class Title:
         return False
 
     def draw(self, surf):
-        surf.blit(_dim(120, (6, 8, 18)), (0, 0))
+        surf.blit(_dim(135, (6, 8, 18)), (0, 0))
         cx = S.SCREEN_W // 2
         bob = math.sin(self.t * 1.6) * 4
-        W.text(surf, "FAITH", (cx, 120 + bob), 128, (255, 226, 130), "midtop")
-        W.text(surf, "OF SURVIVING", (cx, 232 + bob), 56, (236, 236, 244), "midtop")
+        W.text(surf, "FAITH", (cx, 88 + bob), 124, (255, 226, 130), "midtop")
+        W.text(surf, "OF SURVIVING", (cx, 198 + bob), 52, (236, 236, 244), "midtop")
+        btn_h = len(self.buttons) * 58 + 26
+        W.panel(surf, (cx - 186, 294, 372, btn_h), 220, 18)
         for b in self.buttons:
             b.draw(surf)
         tip = TIPS[int(self.t / 6) % len(TIPS)]
-        W.text(surf, tip, (cx, S.SCREEN_H - 50), 24, S.C_DIM, "midbottom")
-        W.text(surf, "v2.0", (S.SCREEN_W - 12, S.SCREEN_H - 10), 20, (90, 94, 120), "bottomright")
+        W.text(surf, tip, (cx, S.SCREEN_H - 42), 22, S.C_DIM, "midbottom")
+        W.text(surf, "v2.0 · Cross-Play", (S.SCREEN_W - 14, S.SCREEN_H - 10), 20, (120, 128, 160), "bottomright")
 
 
 class Pause:
@@ -269,6 +271,7 @@ class MultiplayerMenu:
             self.buttons.append(W.Button("Cerrar sesión", (x + 780, y + 16, 170, 34), on_logout))
         self.rooms = []
         self.room_buttons = []
+        self.general_players = []
         self.status = "Listo para conectar"
         self.status_color = S.C_DIM
         self.busy = False
@@ -294,8 +297,10 @@ class MultiplayerMenu:
         self._sync_nick()
         self.on_create_room(self.new_name_box.text, self.new_seed_box.text, self.new_pw_box.text)
 
-    def set_rooms(self, rooms):
-        self.rooms = [r for r in (rooms or []) if not r.get("is_general")][:6]
+    def set_rooms(self, rooms, general_players=None):
+        self.rooms = [r for r in (rooms or []) if not r.get("is_general")][:5]
+        if general_players is not None:
+            self.general_players = list(general_players)
         self.room_buttons = []
         x, y = self.px + 30, self.py + 162
         for i, r in enumerate(self.rooms):
@@ -389,6 +394,11 @@ class MultiplayerMenu:
 
         for b in self.buttons:
             b.draw(surf)
+
+        # Panel de jugadores conectados en el Servidor General
+        gp_names = [p.get("nickname", "Jugador") for p in self.general_players[:8]]
+        gp_txt = (", ".join(gp_names) + (f" (+{len(self.general_players) - 8})" if len(self.general_players) > 8 else "")) if gp_names else "Ninguno conectado aún"
+        W.text(surf, f"Servidor General ({len(self.general_players)} en línea): {gp_txt}", (x + 30, y + h - 54), 19, (150, 225, 255))
 
         W.text(surf, self.status, (x + w // 2, y + h - 22), 22, self.status_color, "midbottom")
 
@@ -535,4 +545,213 @@ class ChatOverlay:
             W.text(surf, f"Chat: {shown}", (x + 10, iy + 7), 19, S.C_GOLD)
         elif not is_apk:
             W.text(surf, "[T] Chat", (x + 4, base_y + 8), 16, S.C_DIM)
+
+
+class NPCDialogOverlay:
+    """Diálogo interactivo con NPCs de aldeas y puntos de interés."""
+
+    def __init__(self):
+        self.npc = None
+
+    @property
+    def open(self):
+        return self.npc is not None
+
+    def show(self, npc):
+        self.npc = npc
+
+    def close(self):
+        self.npc = None
+
+    def handle_event(self, e, game):
+        if not self.open:
+            return False
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            self.close()
+            return True
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if pos:
+            cx, cy = S.SCREEN_W // 2, S.SCREEN_H // 2
+            act_rect = pygame.Rect(cx - 210, cy + 75, 200, 42)
+            cls_rect = pygame.Rect(cx + 10, cy + 75, 200, 42)
+            if cls_rect.collidepoint(pos):
+                self.close()
+                audio.play("click")
+                return True
+            if act_rect.collidepoint(pos):
+                self._do_action(game)
+                audio.play("click")
+                return True
+        return False
+
+    def _do_action(self, game):
+        if not self.npc:
+            return
+        qid = self.npc.quest_id
+        qm = game.quests
+        if qm.is_ready(qid):
+            if qm.claim(qid, game.player):
+                game.notify("¡Misión completada! Recompensa recibida", S.C_GOOD)
+                audio.play("levelup", 0.7)
+                if game.mp_session:
+                    from ..world.quests import QUESTS
+                    game.mp_session.push_quest(qid, QUESTS[qid]["goal"], "completed")
+                self.close()
+        elif qid not in qm.active and qid not in qm.completed:
+            if qm.accept(qid):
+                game.notify("Misión aceptada", S.C_GOLD)
+                if game.mp_session:
+                    game.mp_session.push_quest(qid, 0, "active")
+
+    def draw(self, surf, game):
+        if not self.open:
+            return
+        from ..world.quests import QUESTS
+        npc = self.npc
+        q = QUESTS[npc.quest_id]
+        qm = game.quests
+        w, h = 520, 290
+        x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        W.panel(surf, (x, y, w, h), 240, 16)
+        W.text(surf, f"{npc.name}  ·  {npc.role}", (x + 24, y + 18), 26, S.C_GOLD)
+        W.text(surf, npc.greeting, (x + 24, y + 54), 19, S.C_TEXT)
+        W.panel(surf, (x + 24, y + 88, w - 48, 112), 200, 10, (70, 76, 110), (22, 25, 38), shadow=False)
+        W.text(surf, f"Misión: {q['title']}", (x + 36, y + 98), 22, S.C_GOLD)
+        W.text(surf, q["desc"], (x + 36, y + 126), 18, S.C_TEXT)
+        prog = qm.active.get(q["id"], 0)
+        if q["id"] in qm.completed:
+            W.text(surf, "Estado: Completada", (x + 36, y + 158), 19, S.C_GOOD)
+            btn_label = "Completada"
+        elif qm.is_ready(q["id"]):
+            W.text(surf, f"Progreso: {prog}/{q['goal']} (¡Lista para entregar!)", (x + 36, y + 158), 19, S.C_GOOD)
+            btn_label = "Reclamar recompensa"
+        elif q["id"] in qm.active:
+            W.text(surf, f"Progreso: {prog}/{q['goal']}", (x + 36, y + 158), 19, (170, 225, 255))
+            btn_label = "En progreso"
+        else:
+            rews = ", ".join(f"{n}x {it}" for it, n in q["rewards"])
+            W.text(surf, f"Recompensa: {rews}", (x + 36, y + 158), 18, S.C_DIM)
+            btn_label = "Aceptar misión"
+
+        cx, cy = S.SCREEN_W // 2, S.SCREEN_H // 2
+        W.Button(btn_label, (cx - 210, cy + 75, 200, 42), lambda: None).draw(surf)
+        W.Button("Cerrar", (cx + 10, cy + 75, 200, 42), lambda: None).draw(surf)
+
+
+class QuestPartyOverlay:
+    """Panel unificado de Misiones (para todos) y Grupos multijugador (tecla J)."""
+
+    def __init__(self):
+        self.open = False
+        self.code_box = _InputBox((S.SCREEN_W // 2 + 40, 250, 200, 36), "Código grupo", "", 8)
+        self.name_box = _InputBox((S.SCREEN_W // 2 + 40, 340, 200, 36), "Nombre grupo", "", 20)
+        self.status = ""
+
+    def toggle(self):
+        self.open = not self.open
+        self.status = ""
+
+    def handle_event(self, e, game):
+        if not self.open:
+            return False
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            self.open = False
+            return True
+        if self.code_box.key_event(e) or self.name_box.key_event(e):
+            return True
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if pos:
+            self.code_box.click(pos)
+            self.name_box.click(pos)
+            cx = S.SCREEN_W // 2
+            # Botón cerrar
+            if pygame.Rect(cx + 310, 110, 90, 34).collidepoint(pos):
+                self.open = False
+                return True
+            if game.mp_session:
+                if pygame.Rect(cx + 250, 250, 140, 36).collidepoint(pos):
+                    code = self.code_box.text.strip().upper()
+                    if code:
+                        game.net_client.submit(
+                            game.net_client.join_party_by_code,
+                            game.mp_session.room_id, code, game.profile["player_id"], game.profile["nickname"]
+                        )
+                        self.status = f"Uniéndose a {code}..."
+                    return True
+                if pygame.Rect(cx + 250, 340, 140, 36).collidepoint(pos):
+                    name = self.name_box.text.strip() or f"Grupo de {game.profile['nickname']}"
+                    game.net_client.submit(
+                        game.net_client.create_party,
+                        game.mp_session.room_id, name, game.profile["player_id"], game.profile["nickname"]
+                    )
+                    self.status = "Creando grupo..."
+                    return True
+                if game.mp_session.my_party and pygame.Rect(cx + 40, 460, 200, 38).collidepoint(pos):
+                    game.net_client.submit(game.net_client.leave_party, game.mp_session.room_id, game.profile["player_id"])
+                    game.mp_session.my_party = None
+                    self.status = "Saliste del grupo."
+                    return True
+        return False
+
+    def draw(self, surf, game):
+        if not self.open:
+            return
+        from ..world.quests import QUESTS
+        surf.blit(_dim(170, (4, 6, 14)), (0, 0))
+        w, h = 860, 480
+        x, y = (S.SCREEN_W - w) // 2, 100
+        W.panel(surf, (x, y, w, h), 242, 16)
+        W.text(surf, "MISIONES Y GRUPO", (x + 28, y + 18), 32, S.C_GOLD)
+        W.Button("Cerrar", (S.SCREEN_W // 2 + 310, 110, 90, 34), lambda: None).draw(surf)
+
+        # Columna izquierda: todas las misiones disponibles
+        W.text(surf, "Misiones del mundo", (x + 28, y + 66), 24, S.C_TEXT)
+        qm = game.quests
+        for i, q in enumerate(QUESTS.values()):
+            qy = y + 102 + i * 70
+            W.panel(surf, (x + 28, qy, 400, 62), 200, 8, (70, 76, 110), (22, 25, 38), shadow=False)
+            if q["id"] in qm.completed:
+                st_txt, col = "Completada", S.C_GOOD
+            elif qm.is_ready(q["id"]):
+                st_txt, col = f"{q['goal']}/{q['goal']} ¡Lista! ({q['npc']})", S.C_GOOD
+            elif q["id"] in qm.active:
+                st_txt, col = f"Progreso: {qm.active[q['id']]}/{q['goal']}", (160, 225, 255)
+            else:
+                st_txt, col = f"Disponible ({q['npc']})", S.C_GOLD
+            W.text(surf, q["title"], (x + 40, qy + 8), 20, S.C_TEXT)
+            W.text(surf, st_txt, (x + 40, qy + 34), 17, col)
+
+        # Columna derecha: Grupos y jugadores en línea
+        rx = S.SCREEN_W // 2 + 40
+        W.text(surf, "Grupo (Multijugador)", (rx, y + 66), 24, S.C_TEXT)
+        if not game.mp_session:
+            W.text(surf, "Disponible en modo Multijugador.", (rx, y + 110), 20, S.C_DIM)
+            return
+
+        mp = game.mp_session
+        if mp.my_party:
+            W.text(surf, f"Grupo: {mp.my_party['name']} [Código: {mp.my_party['code']}]", (rx, y + 104), 20, S.C_GOOD)
+            mems = [m["nickname"] for m in mp.party_members if m.get("party_id") == mp.my_party["id"]]
+            W.text(surf, f"Miembros: {', '.join(mems)}", (rx, y + 128), 18, S.C_TEXT)
+            W.Button("Salir del grupo", (rx, 460, 200, 38), lambda: None).draw(surf)
+        else:
+            W.text(surf, "Sin grupo (misiones compartidas con la sala).", (rx, y + 104), 18, S.C_DIM)
+
+        self.code_box.draw(surf)
+        W.Button("Unirse", (rx + 210, 250, 140, 36), lambda: None).draw(surf)
+        self.name_box.draw(surf)
+        W.Button("Crear grupo", (rx + 210, 340, 140, 36), lambda: None).draw(surf)
+
+        online = [game.profile["nickname"]] + [rp.nickname for rp in mp.remote_players.values()]
+        W.text(surf, f"En esta sala ({len(online)}): {', '.join(online[:6])}", (rx, 412), 18, (165, 225, 255))
+        if self.status:
+            W.text(surf, self.status, (rx, 515), 18, S.C_GOLD)
 

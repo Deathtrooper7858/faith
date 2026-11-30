@@ -34,7 +34,7 @@ def is_apk_platform() -> bool:
                 nav = getattr(window, "navigator", None)
                 if nav:
                     ua = str(getattr(nav, "userAgent", "")).lower()
-                    if "faithapk" in ua or "android" in ua:
+                    if "faithapk" in ua or "android" in ua or "iphone" in ua or "ipad" in ua or "ipod" in ua:
                         return True
         except Exception:
             pass

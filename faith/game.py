@@ -7,6 +7,7 @@ import pygame
 
 from . import audio, items, save, settings as S
 from .entities.drops import scatter
+from .entities.npc import build_world_npcs
 from .entities.player import Player
 from .fx import lighting
 from .inventory import ItemStack
@@ -20,8 +21,21 @@ from .ui.touch_controls import TouchControls
 from .world import terrain as T
 from .world.level import Overworld, Cave
 from .world.objects import roll_loot
+from .world.quests import QUESTS, QuestManager
 
 TS = S.TILE
+
+
+class _NPCDrawProxy:
+    __slots__ = ("npc", "quests", "sort_y")
+
+    def __init__(self, npc, quests):
+        self.npc = npc
+        self.quests = quests
+        self.sort_y = npc.sort_y
+
+    def draw(self, surf, cx, cy):
+        self.npc.draw(surf, cx, cy, self.quests)
 
 
 class Game:
@@ -93,6 +107,10 @@ class Game:
         self.mp_menu = None
         self.auth_menu = None
         self.chat_ui = menus.ChatOverlay()
+        self.npc_dialog = menus.NPCDialogOverlay()
+        self.quest_ui = menus.QuestPartyOverlay()
+        self.quests = QuestManager()
+        self.npcs = []
         self._mp_future = None
         self._mp_action = None
         self._mp_list_future = None
@@ -205,8 +223,10 @@ class Game:
             return
         if self._mp_list_future and not self._mp_list_future.done():
             return
-        self.mp_menu.set_status("Cargando salas...", S.C_GOLD)
-        self._mp_list_future = self.net_client.submit(self.net_client.list_rooms)
+        self.mp_menu.set_status("Cargando salas y jugadores...", S.C_GOLD)
+        self._mp_list_future = self.net_client.submit(
+            lambda: (self.net_client.list_rooms(), self.net_client.fetch_general_online_players())
+        )
 
     def _mp_join_general(self):
         self._mp_run_task("join", "Conectando al Servidor General...", self.net_client.get_general_room)
@@ -248,6 +268,7 @@ class Game:
         self.player.teleport(0, 0)
         self.player.inv.slots[1] = ItemStack("apple", 3)
         self.elapsed = float(room.get("elapsed", 0.0))
+        self.quests = QuestManager()
         self.weather = lighting.Weather(self.seed)
         self.mp_session = MultiplayerSession(
             self.net_client, room, self.profile["player_id"], self.profile["nickname"]
@@ -288,6 +309,7 @@ class Game:
         self.player.teleport(0, 0)
         self.player.inv.slots[1] = ItemStack("apple", 3)      # la mano (ranura 1) queda libre para recolectar
         self.elapsed = 0.0
+        self.quests = QuestManager()
         self.weather = lighting.Weather(self.seed)
         self._after_load()
         self.hud.show_banner("Día 1", "Reúne madera con las manos. Pulsa I para ver recetas.", 5.0)
@@ -300,6 +322,7 @@ class Game:
         self.level.ensure(self.player.x, self.player.y, 2, budget=25)
         self.cam = [self.player.x - S.SCREEN_W / 2, self.player.y - 24 - S.SCREEN_H / 2]
         self.hud.minimap.reset(self.level, (int(self.player.x // TS), int(self.player.y // TS)))
+        self.npcs = build_world_npcs(self.overworld)
         self.last_day = self.day
         self.autosave_t = S.AUTOSAVE_SECONDS
         self.was_night = self.level_darkness() > 110
@@ -342,6 +365,7 @@ class Game:
         if loc:
             key = tuple(loc)
             self.level = self.caves.get(key) or self._make_cave(key)
+        self.quests.load_json(d.get("quests", {}))
         self.weather = lighting.Weather(self.seed)
         self._after_load()
         self.hud.show_banner(f"Día {self.day}", "Partida cargada", 2.5)
@@ -375,7 +399,7 @@ class Game:
             save.write({"seed": self.seed, "elapsed": self.elapsed, "player": self.player.to_json(),
                         "removed": sorted(self.overworld.removed),
                         "structs": [s.to_json() for s in self.overworld.structs.values()],
-                        "caves": caves, "level": loc})
+                        "caves": caves, "level": loc, "quests": self.quests.to_json()})
             if not silent:
                 self.notify("Partida guardada", S.C_GOOD)
         except OSError as ex:
@@ -519,11 +543,28 @@ class Game:
             audio.play("door")
         self.transition(job)
 
+    def on_quest_event(self, kind, target, count=1):
+        changed = (
+            self.quests.on_item_gained(target, count)
+            if kind == "gather"
+            else self.quests.on_kill(target)
+        )
+        for qid in changed:
+            if self.quests.is_ready(qid):
+                self.notify(f"¡Misión lista: {QUESTS[qid]['title']}!", S.C_GOOD)
+            if self.mp_session:
+                self.mp_session.push_quest(qid, self.quests.active[qid], "active")
+
     # ══ interacción ══════════════════════════════════════════════════════
     def compute_focus(self):
         p = self.player
         best, bd = None, 1e9
         px, py = p.x, p.y - 14
+        if not self.level.is_cave:
+            for npc in self.npcs:
+                d = math.hypot(npc.x - px, npc.y - py)
+                if d < 88 and d < bd:
+                    best, bd = ("npc", npc), d
         for st in self.level.structs_near(px, py, 96):
             if st.interactive:
                 cx, cy = st.center()
@@ -547,6 +588,8 @@ class Game:
         if not f:
             return ""
         kind, o = f
+        if kind == "npc":
+            return f"[E] Hablar con {o.name}"
         if kind == "water":
             h = self.player.inv.held()
             return "[E] Llenar botella" if h and h.id == "bottle" else "[E] Beber agua"
@@ -563,6 +606,9 @@ class Game:
             return
         kind, o = self.focus
         p = self.player
+        if kind == "npc":
+            self.npc_dialog.show(o)
+            return
         if kind == "water":
             p.drink_from(self.level)
         elif kind == "object":
@@ -689,9 +735,15 @@ class Game:
                     audio.play("click", 0.3)
                     return
 
-        # 3. Interfaz de inventario o chat si están abiertas
+        # 3. Interfaz de inventario, diálogo NPC, misiones o chat si están abiertas
         if self.mp_session and self.chat_ui.open:
             self.chat_ui.handle_event(e, self.mp_session)
+            return
+        if self.npc_dialog.open:
+            self.npc_dialog.handle_event(e, self)
+            return
+        if self.quest_ui.open:
+            self.quest_ui.handle_event(e, self)
             return
         if self.inv_ui.open:
             self.inv_ui.handle_event(e, self)
@@ -708,6 +760,8 @@ class Game:
                 self.state = "paused"
             elif k in (pygame.K_i, pygame.K_TAB):
                 self.inv_ui.show(self)
+            elif k == pygame.K_j:
+                self.quest_ui.toggle()
             elif k == pygame.K_t and self.mp_session:
                 self.chat_ui.toggle_or_prompt(self.mp_session)
             elif k == pygame.K_e:
@@ -803,9 +857,9 @@ class Game:
                 lf = self._mp_list_future
                 self._mp_list_future = None
                 try:
-                    res = lf.result()
+                    rooms, gen_players = lf.result()
                     if self.mp_menu:
-                        self.mp_menu.set_rooms(res)
+                        self.mp_menu.set_rooms(rooms, gen_players)
                         if not self.mp_menu.busy:
                             self.mp_menu.set_status("Conectado a Supabase · Salas actualizadas.", S.C_GOOD)
                 except Exception as ex:
@@ -845,7 +899,7 @@ class Game:
         self.touch.update(dt, self)
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
-        if not self.inv_ui.open and not self.chat_ui.open and not self.fade_job:
+        if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.fade_job:
             if keys[pygame.K_a] or keys[pygame.K_LEFT]: mv[0] -= 1
             if keys[pygame.K_d] or keys[pygame.K_RIGHT]: mv[0] += 1
             if keys[pygame.K_w] or keys[pygame.K_UP]: mv[1] -= 1
@@ -871,6 +925,9 @@ class Game:
         self.weather.update(dt, self.level.outdoors, snow)
         dark = self.level_darkness()
         self.level.update(dt, p, dark, self.day)
+        if not self.level.is_cave:
+            for npc in self.npcs:
+                npc.update(dt)
         if self.mp_session:
             self.mp_session.update(dt, self)
         self.hud.update(dt, p)
@@ -946,7 +1003,9 @@ class Game:
             self._draw_debug(scr)
         # Gestión y dibujado de cursor en PC
         if not self.touch.enabled:
-            in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.inv_ui.open or (self.player and self.player.dead))
+            in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls
+                       or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open
+                       or (self.player and self.player.dead))
             if in_menu:
                 self.set_mouse_visible(True)
             else:
@@ -987,6 +1046,10 @@ class Game:
         cx, cy = int(self.cam[0] + ox), int(self.cam[1] + oy)
         lv = self.level
         draw_entities = [p] + (self.mp_session.active_remotes(lv) if self.mp_session else [])
+        if not lv.is_cave:
+            for npc in self.npcs:
+                # Envolver draw para pasar self.quests sin cambiar la firma de Level.draw
+                draw_entities.append(_NPCDrawProxy(npc, self.quests))
         lv.draw(scr, cx, cy, draw_entities)
         # iluminación
         if lv.is_cave:
@@ -1022,6 +1085,10 @@ class Game:
                 self.chat_ui.draw(scr, self.mp_session.chat_messages, is_apk=self.touch.is_apk)
             if self.inv_ui.open:
                 self.inv_ui.draw(scr, self, 1 / 60.0)
+            if self.npc_dialog.open:
+                self.npc_dialog.draw(scr, self)
+            if self.quest_ui.open:
+                self.quest_ui.draw(scr, self)
             if self.touch.is_apk and self.touch.enabled:
                 self.touch.draw(scr, self)
         else:
@@ -1046,6 +1113,8 @@ class Game:
         if self.inv_ui.open or not self.focus:
             return
         kind, o = self.focus
+        if kind == "npc":
+            return f"[E] Hablar con {o.name}"
         if kind == "water":
             return
         if kind == "struct":

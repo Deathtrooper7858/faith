@@ -81,7 +81,15 @@ class RemotePlayer:
         sh = assets.shadow(38, 13, 95)
         surf.blit(sh, (int(sx - 19), int(sy - 5)))
         bob = abs(math.sin(self.anim_t * 11)) * 2.5 if self.moving else 0.0
-        img, ax, ay = assets.player_sprite(self.fx, self.fy)
+        from ..entities import player as player_mod
+        dname = player_mod.facing_name(self.fx, self.fy)
+        base_row = {"down": 0, "side": 1, "up": 2}[dname]
+        row = base_row + (3 if self.moving else 0)
+        col = int(self.anim_t * (10 if self.moving else 5)) % 6
+        img = player_mod.frames().base.get((row, col)) or player_mod.frames().base[(0, 0)]
+        ax, ay = 32, 46
+        if dname == "side" and self.fx < 0:
+            img = assets.flipx(img)
         surf.blit(img, (int(sx - ax), int(sy - ay + bob)))
         if self.held_item:
             try:
@@ -117,16 +125,21 @@ class MultiplayerSession:
         self.nickname = nickname
         self.remote_players = {}
         self.chat_messages = []
+        self.my_party = None
+        self.party_members = []
+        self.all_parties = []
 
         self._player_timer = 0.0
         self._world_timer = 0.0
         self._chat_timer = 0.0
+        self._party_timer = 0.0
         self._delta_timer = 0.0
         self._elapsed_timer = 0.0
         self._player_future = None
         self._poll_future = None
         self._world_future = None
         self._chat_future = None
+        self._party_future = None
         self._delta_future = None
 
         # Caché por nivel para enviar únicamente deltas
@@ -388,6 +401,18 @@ class MultiplayerSession:
                 self.last_error = str(ex)
             self._chat_future = None
 
+        if self._party_future and self._party_future.done():
+            try:
+                pst, qrows = self._party_future.result()
+                self.all_parties = pst.get("parties", [])
+                self.party_members = pst.get("members", [])
+                self.my_party = pst.get("my_party")
+                if getattr(game, "quests", None):
+                    game.quests.apply_remote(qrows)
+            except Exception as ex:
+                self.last_error = str(ex)
+            self._party_future = None
+
         # Detectar y enviar deltas locales de forma periódica (evita serializar a 60 FPS)
         self._delta_timer -= dt
         if self._delta_timer <= 0:
@@ -421,11 +446,28 @@ class MultiplayerSession:
             if self._chat_future is None:
                 self._chat_future = self.client.submit(self.client.fetch_chat_messages, self.room_id, 18)
 
+        # Sondeo periódico de grupos y misiones compartidas
+        self._party_timer -= dt
+        if self._party_timer <= 0:
+            self._party_timer = 2.0
+            if self._party_future is None:
+                sc = self.quest_scope()
+                self._party_future = self.client.submit(
+                    lambda: (self.client.fetch_party_state(self.room_id, self.player_id),
+                             self.client.fetch_quests(self.room_id, sc))
+                )
+
         # Persistir tiempo transcurrido de la sala
         self._elapsed_timer -= dt
         if self._elapsed_timer <= 0:
             self._elapsed_timer = self.ROOM_ELAPSED_INTERVAL
             self.client.submit(self.client.update_room_elapsed, self.room_id, game.elapsed)
+
+    def quest_scope(self):
+        return str(self.my_party["id"]) if self.my_party else "room"
+
+    def push_quest(self, quest_id, progress, status="active"):
+        self.client.submit(self.client.upsert_quest_progress, self.room_id, self.quest_scope(), quest_id, progress, status)
 
     def send_chat(self, message):
         """Envía un mensaje de chat al servidor de forma asíncrona."""

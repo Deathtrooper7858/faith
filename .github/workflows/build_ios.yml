@@ -1,0 +1,32 @@
+name: Build iOS App (Capacitor)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS Project on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build WebAssembly with Pygbag
+        run: |
+          pip install pygbag
+          pygbag --build main.py
+          python tools/patch_web.py
+      - name: Add and Sync Capacitor iOS
+        run: |
+          npm install
+          npm install @capacitor/ios@^6.2.0
+          npx @capacitor/cli add ios || true
+          npx @capacitor/cli sync ios
+      - name: Build unsigned iOS Archive
+        run: |
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build

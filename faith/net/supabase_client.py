@@ -428,3 +428,84 @@ class SupabaseRestClient:
         rows = self._request_sync("GET", "room_messages", q) or []
         rows.reverse()
         return rows
+
+    # ── Grupos (Parties) y Misiones Compartidas ────────────────────────────
+    def fetch_general_online_players(self):
+        gen = self.get_general_room()
+        if not gen:
+            return []
+        return self.fetch_online_players(gen["id"])
+
+    def create_party(self, room_id, name, leader_id, nickname):
+        clean = (name or "Grupo").strip()[:24] or "Grupo"
+        code = "".join(random.choices(string.ascii_uppercase + string.digits, k=5))
+        res = self._request_sync(
+            "POST",
+            "room_parties",
+            body={"room_id": str(room_id), "name": clean, "code": code, "leader_id": str(leader_id)},
+            prefer="return=representation",
+        )
+        if not res:
+            raise SupabaseError("No se pudo crear el grupo.")
+        party = res[0]
+        self._request_sync(
+            "POST",
+            "room_party_members",
+            query="on_conflict=room_id,player_id",
+            body={"party_id": party["id"], "room_id": str(room_id), "player_id": str(leader_id), "nickname": str(nickname)[:18]},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        return party
+
+    def join_party_by_code(self, room_id, code, player_id, nickname):
+        rid = urllib.parse.quote(str(room_id))
+        clean = urllib.parse.quote((code or "").strip().upper())
+        if not clean:
+            raise SupabaseError("Código de grupo inválido.")
+        rows = self._request_sync("GET", "room_parties", f"select=*&room_id=eq.{rid}&code=eq.{clean}&limit=1") or []
+        if not rows:
+            raise SupabaseError("Grupo no encontrado en esta sala.")
+        party = rows[0]
+        self._request_sync(
+            "POST",
+            "room_party_members",
+            query="on_conflict=room_id,player_id",
+            body={"party_id": party["id"], "room_id": str(room_id), "player_id": str(player_id), "nickname": str(nickname)[:18]},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        return party
+
+    def leave_party(self, room_id, player_id):
+        rid = urllib.parse.quote(str(room_id))
+        pid = urllib.parse.quote(str(player_id))
+        self._request_sync("DELETE", "room_party_members", f"room_id=eq.{rid}&player_id=eq.{pid}", prefer="return=minimal")
+
+    def fetch_party_state(self, room_id, player_id):
+        rid = urllib.parse.quote(str(room_id))
+        parties = self._request_sync("GET", "room_parties", f"select=*&room_id=eq.{rid}&order=created_at.desc&limit=20") or []
+        members = self._request_sync("GET", "room_party_members", f"select=*&room_id=eq.{rid}") or []
+        my_mem = next((m for m in members if m.get("player_id") == player_id), None)
+        my_party = next((p for p in parties if my_mem and p.get("id") == my_mem.get("party_id")), None)
+        return {"parties": parties, "members": members, "my_party": my_party}
+
+    def upsert_quest_progress(self, room_id, scope_key, quest_id, progress, status="active"):
+        row = {
+            "room_id": str(room_id),
+            "scope_key": str(scope_key or "room"),
+            "quest_id": str(quest_id),
+            "progress": max(0, int(progress)),
+            "status": "completed" if status == "completed" else "active",
+            "updated_at": "now()",
+        }
+        self._request_sync(
+            "POST",
+            "room_quests",
+            query="on_conflict=room_id,scope_key,quest_id",
+            body=row,
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+
+    def fetch_quests(self, room_id, scope_key="room"):
+        rid = urllib.parse.quote(str(room_id))
+        sc = urllib.parse.quote(str(scope_key or "room"))
+        return self._request_sync("GET", "room_quests", f"select=quest_id,progress,status&room_id=eq.{rid}&scope_key=eq.{sc}") or []

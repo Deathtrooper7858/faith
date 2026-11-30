@@ -99,19 +99,23 @@ def _frames(kind):
         anims = {"idle": assets.strip(base + "idle_strip6.png", 6, sc), "walk": assets.strip(base + "walk_strip8.png", 8, sc),
                  "attack": assets.strip(base + "attack_strip7.png", 7, sc), "hurt": assets.strip(base + "hurt_strip7.png", 7, sc),
                  "death": assets.strip(base + "death_strip10.png", 10, sc)}
-        anchor = _anchor(anims["idle"][0])
-        g = dict(anims=anims, anchor=anchor, kind="strip")
+        anchors = {k: [_anchor(f) for f in fr] for k, fr in anims.items()}
+        g = dict(anims=anims, anchors=anchors, kind="strip")
     elif gx[0] == "tiny":
         fr = assets.strip(f"enemies/{gx[1]}.png", 4, gx[2])
-        g = dict(anims={"idle": fr, "walk": fr, "attack": fr, "hurt": fr, "death": fr}, anchor=_anchor(fr[0]), kind="tiny")
+        anims = {"idle": fr, "walk": fr, "attack": fr, "hurt": fr, "death": fr}
+        anchors = {k: [_anchor(f) for f in fr] for k in anims}
+        g = dict(anims=anims, anchors=anchors, kind="tiny")
     else:
         _, cx, cy, sc = gx
         sheet = assets.load("animals/animals.png")
         cell = sheet.subsurface(pygame.Rect(cx * 32, cy * 32, 32, 32)).copy()
         r = cell.get_bounding_rect()
-        cell = cell.subsurface(r).copy()
-        spr = pygame.transform.scale(cell, (int(r.w * sc), int(r.h * sc)))
-        g = dict(anims={"idle": [spr]}, anchor=(spr.get_width() // 2, spr.get_height()), kind="cell")
+        if r.w > 0 and r.h > 0:
+            cell = cell.subsurface(r).copy()
+        spr = pygame.transform.scale(cell, (max(1, int(cell.get_width() * sc)), max(1, int(cell.get_height() * sc))))
+        anc = (spr.get_width() // 2, spr.get_height())
+        g = dict(anims={"idle": [spr]}, anchors={"idle": [anc]}, kind="cell")
     _gfx[kind] = g
     return g
 
@@ -422,39 +426,38 @@ class Mob:
             k = max(0.0, 1.0 - self.death_t / 1.3)
         surf.blit(assets.shadow(shadow_w, 10, int(80 * k)), (int(sx - shadow_w / 2), int(sy - 6)))
         anims = g["anims"]
+        anchors = g["anchors"]
         moving = self.state == "walk" or self.kx * self.kx + self.ky * self.ky > 400
+        anim_key = "idle"
+        frame_idx = 0
         if g["kind"] == "strip":
             if self.dying:
-                fr = anims["death"]
-                img = fr[min(len(fr) - 1, int(self.death_t * 10))]
+                anim_key = "death"
+                frame_idx = min(len(anims[anim_key]) - 1, int(self.death_t * 10))
             elif self.state == "windup":
-                fr = anims["attack"]
+                anim_key = "attack"
                 p = 1.0 - max(0.0, self.windup_t) / max(0.01, sp["windup"])
-                img = fr[min(len(fr) - 1, int(p * len(fr)))]
+                frame_idx = min(len(anims[anim_key]) - 1, int(p * len(anims[anim_key])))
             elif self.flash > 0 and self.stun > 0:
-                fr = anims["hurt"]
-                img = fr[min(len(fr) - 1, int((0.22 - self.stun) * 25))]
+                anim_key = "hurt"
+                frame_idx = min(len(anims[anim_key]) - 1, int((0.22 - self.stun) * 25))
             elif moving:
-                fr = anims["walk"]
-                img = fr[int(self.anim_t * 10) % len(fr)]
+                anim_key = "walk"
+                frame_idx = int(self.anim_t * 10) % len(anims[anim_key])
             else:
-                fr = anims["idle"]
-                img = fr[int(self.anim_t * 6) % len(fr)]
+                anim_key = "idle"
+                frame_idx = int(self.anim_t * 6) % len(anims[anim_key])
         elif g["kind"] == "tiny":
-            fr = anims["walk"]
-            img = fr[int(self.anim_t * (10 if moving or self.flying else 5)) % len(fr)]
-        else:
-            img = anims["idle"][0]
-        ax, ay = g["anchor"]
+            anim_key = "walk"
+            frame_idx = int(self.anim_t * (10 if moving or self.flying else 5)) % len(anims[anim_key])
+        img = anims[anim_key][frame_idx]
+        ax, ay = anchors[anim_key][frame_idx]
         bob = 0
-        sq = 1.0
         if g["kind"] != "strip":
             if self.sp.get("hop") and moving:
                 bob = -abs(math.sin(self.anim_t * 14)) * 10
             elif moving:
-                bob = -abs(math.sin(self.anim_t * 10)) * 3
-                if g["kind"] == "cell":
-                    sq = 1.0 + math.sin(self.anim_t * 10) * 0.03
+                bob = -abs(math.sin(self.anim_t * 10)) * 3.5
             else:
                 bob = math.sin(self.anim_t * 2.5) * 1.0
         transient = False
@@ -477,8 +480,6 @@ class Mob:
         if self.dying and k < 1.0:
             draw_img = draw_img.copy()
             draw_img.set_alpha(int(255 * k))
-        if sq != 1.0:
-            draw_img = pygame.transform.scale(draw_img, (draw_img.get_width(), int(draw_img.get_height() * sq)))
         surf.blit(draw_img, (int(sx - ax), int(sy - ay + bob - lift)))
         if self.dying:
             return
