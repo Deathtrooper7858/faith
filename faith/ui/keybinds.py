@@ -47,26 +47,21 @@ def _kb_path():
 
 def load_keybinds():
     kb = dict(DEFAULT_KEYBINDS)
-    path = _kb_path()
-    if os.path.isfile(path):
+    raw_txt = save.store_read_text("keybinds.json")
+    if raw_txt:
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = json.loads(raw_txt)
             if isinstance(raw, dict):
                 for k, v in raw.items():
                     if k in kb and isinstance(v, int):
                         kb[k] = v
-        except (OSError, ValueError):
+        except (ValueError, TypeError):
             pass
     return kb
 
 
 def save_keybinds(kb):
-    try:
-        with open(_kb_path(), "w", encoding="utf-8") as f:
-            json.dump({k: int(v) for k, v in kb.items() if k in DEFAULT_KEYBINDS}, f)
-    except OSError:
-        pass
+    save.store_write_text("keybinds.json", json.dumps({k: int(v) for k, v in kb.items() if k in DEFAULT_KEYBINDS}))
 
 
 def key_label(code):
@@ -144,26 +139,21 @@ def _gp_path():
 
 def load_gamepad_binds():
     gb = dict(DEFAULT_GAMEPAD_BINDS)
-    path = _gp_path()
-    if os.path.isfile(path):
+    raw_txt = save.store_read_text("gamepad_binds.json")
+    if raw_txt:
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = json.loads(raw_txt)
             if isinstance(raw, dict):
                 for k, v in raw.items():
                     if k in gb and isinstance(v, int):
                         gb[k] = v
-        except (OSError, ValueError):
+        except (ValueError, TypeError):
             pass
     return gb
 
 
 def save_gamepad_binds(gb):
-    try:
-        with open(_gp_path(), "w", encoding="utf-8") as f:
-            json.dump({k: int(v) for k, v in gb.items() if k in DEFAULT_GAMEPAD_BINDS}, f)
-    except OSError:
-        pass
+    save.store_write_text("gamepad_binds.json", json.dumps({k: int(v) for k, v in gb.items() if k in DEFAULT_GAMEPAD_BINDS}))
 
 
 def _prefs_path():
@@ -172,21 +162,16 @@ def _prefs_path():
 
 def load_prefs():
     prefs = {"show_coords": False}
-    path = _prefs_path()
-    if os.path.isfile(path):
+    raw_txt = save.store_read_text("prefs.json")
+    if raw_txt:
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = json.loads(raw_txt)
             if isinstance(raw, dict):
                 prefs.update(raw)
-        except (OSError, ValueError):
+        except (ValueError, TypeError):
             pass
     return prefs
 
 
 def save_prefs(prefs):
-    try:
-        with open(_prefs_path(), "w", encoding="utf-8") as f:
-            json.dump(dict(prefs), f)
-    except OSError:
-        pass
+    save.store_write_text("prefs.json", json.dumps(dict(prefs)))

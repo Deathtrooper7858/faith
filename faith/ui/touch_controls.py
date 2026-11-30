@@ -21,6 +21,18 @@ def is_mobile_or_apk_platform() -> bool:
             import platform
             window = getattr(platform, "window", None)
             if window:
+                try:
+                    res = window.eval(
+                        "Boolean(window.IS_FAITH_MOBILE || window.IS_FAITH_APK || "
+                        "(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || "
+                        "/Android|iPhone|iPad|iPod|Mobile|FaithAPK/i.test(navigator.userAgent) || "
+                        "((navigator.maxTouchPoints||0) > 1 && /Macintosh/i.test(navigator.userAgent)) || "
+                        "((navigator.maxTouchPoints||0) > 0 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches))"
+                    )
+                    if res:
+                        return True
+                except Exception:
+                    pass
                 if getattr(window, "IS_FAITH_MOBILE", False) or getattr(window, "IS_FAITH_APK", False):
                     return True
                 cap = getattr(window, "Capacitor", None)
@@ -57,6 +69,7 @@ class TouchControls:
         self.is_apk = is_apk_platform()
         self.enabled = self.is_apk
         self.visible = self.is_apk
+        self._user_disabled = False
         
         # Joystick analógico virtual (compacto y translúcido para no tapar el juego)
         self.joy_center = (118, S.SCREEN_H - 118)
@@ -139,9 +152,29 @@ class TouchControls:
                     pygame.draw.circle(bsurf, edge_col, (bc, bc), br, 3 if is_down else 2)
                     self._btn_surfs[(bid, is_down, is_focus)] = (bsurf, br)
 
+    def ensure_enabled_if_mobile(self):
+        if not self._user_disabled and not self.enabled and is_mobile_or_apk_platform():
+            self.is_apk = True
+            self.enabled = True
+            self.visible = True
+            if self._base_surf is None:
+                self._init_surfaces()
+
     def handle_event(self, e, game):
         if not self.enabled:
-            return False
+            is_touch_ev = (
+                (hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN)
+                or (e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "touch", False))
+            )
+            if (not self._user_disabled and is_touch_ev
+                    and (sys.platform == "emscripten" or "pygbag" in sys.modules or sys.platform == "android")):
+                self.is_apk = True
+                self.enabled = True
+                self.visible = True
+                if self._base_surf is None:
+                    self._init_surfaces()
+            else:
+                return False
 
         # Registrar eventos táctiles nativos
         if hasattr(pygame, "FINGERDOWN") and e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):

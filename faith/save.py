@@ -1,4 +1,4 @@
-"""Guardado y carga de partidas (JSON, escritura atómica con backup)."""
+"""Guardado y carga de partidas (JSON, escritura atómica con backup en PC y localStorage en Web/APK)."""
 import json
 import os
 import shutil
@@ -7,6 +7,98 @@ import sys
 VERSION = 2
 _dir_cache = None
 _last_env_dir = None
+_LS_PREFIX = "faith_surviving_"
+
+
+def is_web():
+    return sys.platform == "emscripten" or "pygbag" in sys.modules
+
+
+def _web_ls():
+    if not is_web():
+        return None
+    try:
+        import platform
+        win = getattr(platform, "window", None)
+        if win is not None:
+            ls = getattr(win, "localStorage", None)
+            if ls is not None:
+                return ls
+            return win.eval("window.localStorage")
+    except Exception:
+        pass
+    return None
+
+
+def store_read_text(filename):
+    """Lee un archivo de texto desde localStorage (Web/APK) o desde save_dir() (PC)."""
+    ls = _web_ls()
+    if ls is not None:
+        try:
+            val = ls.getItem(_LS_PREFIX + filename)
+            if val is not None and str(val) != "null" and str(val) != "":
+                return str(val)
+        except Exception:
+            pass
+    path = os.path.join(save_dir(), filename)
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            pass
+    return None
+
+
+def store_write_text(filename, text):
+    """Escribe texto en localStorage (Web/APK) y/o de forma atómica en save_dir() (PC)."""
+    ls = _web_ls()
+    if ls is not None:
+        try:
+            ls.setItem(_LS_PREFIX + filename, text)
+        except Exception:
+            pass
+    path = os.path.join(save_dir(), filename)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def store_exists(filename):
+    ls = _web_ls()
+    if ls is not None:
+        try:
+            val = ls.getItem(_LS_PREFIX + filename)
+            if val is not None and str(val) != "null" and str(val) != "":
+                return True
+        except Exception:
+            pass
+    return os.path.isfile(os.path.join(save_dir(), filename))
+
+
+def store_delete(filename):
+    ls = _web_ls()
+    if ls is not None:
+        try:
+            ls.removeItem(_LS_PREFIX + filename)
+        except Exception:
+            pass
+    path = os.path.join(save_dir(), filename)
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+    except OSError:
+        pass
 
 
 def save_dir():
@@ -45,50 +137,33 @@ def bak_path():
 
 
 def exists():
-    return os.path.isfile(save_path()) or os.path.isfile(bak_path())
+    return store_exists("savegame.json") or store_exists("savegame.json.bak")
 
 
 def write(data):
-    path = save_path()
-    tmp = path + ".tmp"
     data["v"] = VERSION
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, separators=(",", ":"))
-        # Preservar el archivo anterior como copia de respaldo (.bak)
-        if os.path.isfile(path):
-            try:
-                shutil.copyfile(path, bak_path())
-            except OSError:
-                pass
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+    raw = json.dumps(data, separators=(",", ":"))
+    prev = store_read_text("savegame.json")
+    if prev is not None:
+        store_write_text("savegame.json.bak", prev)
+    store_write_text("savegame.json", raw)
 
 
 def read():
-    for p in (save_path(), bak_path()):
-        if not os.path.isfile(p):
+    for name in ("savegame.json", "savegame.json.bak"):
+        raw = store_read_text(name)
+        if not raw:
             continue
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                d = json.load(f)
+            d = json.loads(raw)
             if isinstance(d, dict) and d.get("v") == VERSION:
                 return d
-        except (OSError, ValueError):
+        except (ValueError, TypeError):
             continue
     return None
 
 
 def delete():
-    for p in (save_path(), bak_path(), save_path() + ".tmp"):
-        try:
-            if os.path.isfile(p):
-                os.remove(p)
-        except OSError:
-            pass
-
+    store_delete("savegame.json")
+    store_delete("savegame.json.bak")
+    store_delete("savegame.json.tmp")

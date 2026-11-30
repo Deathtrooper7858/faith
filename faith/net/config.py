@@ -67,11 +67,10 @@ def _profile_path():
 
 def load_player_profile():
     """Carga o genera el perfil local (player_id + nickname + sesión Auth)."""
-    path = _profile_path()
-    if os.path.isfile(path):
+    raw = save.store_read_text("player_profile.json")
+    if raw:
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = json.loads(raw)
             if isinstance(data, dict) and data.get("player_id"):
                 return {
                     "player_id": str(data["player_id"]),
@@ -81,7 +80,7 @@ def load_player_profile():
                     "access_token": str(data.get("access_token") or ""),
                     "refresh_token": str(data.get("refresh_token") or ""),
                 }
-        except (OSError, ValueError):
+        except (ValueError, TypeError):
             pass
     profile = {
         "player_id": str(uuid.uuid4()),
@@ -97,7 +96,6 @@ def load_player_profile():
 
 def save_player_profile(player_id: str, nickname: str, extra: dict = None):
     """Guarda el perfil local del jugador de forma segura."""
-    path = _profile_path()
     clean_nick = (nickname or "Superviviente").strip()[:18] or "Superviviente"
     payload = {
         "player_id": player_id,
@@ -107,8 +105,4 @@ def save_player_profile(player_id: str, nickname: str, extra: dict = None):
         "access_token": (extra or {}).get("access_token", ""),
         "refresh_token": (extra or {}).get("refresh_token", ""),
     }
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(payload, f)
-    except OSError:
-        pass
+    save.store_write_text("player_profile.json", json.dumps(payload))

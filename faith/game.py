@@ -142,6 +142,7 @@ class Game:
     def toggle_touch(self):
         self.touch.enabled = not self.touch.enabled
         self.touch.visible = self.touch.enabled
+        self.touch._user_disabled = not self.touch.enabled
         if self.touch.enabled and getattr(self.touch, "_base_surf", None) is None:
             self.touch._init_surfaces()
 
@@ -984,6 +985,7 @@ class Game:
             self._fx_decay(dt)
             return
         self.elapsed += dt
+        self.touch.ensure_enabled_if_mobile()
         self.touch.update(dt, self)
         gp = self.gamepad
         if gp.just_pressed:
