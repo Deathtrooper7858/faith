@@ -118,6 +118,8 @@ class Game:
         self.gamepad_binds = KB.load_gamepad_binds()
         self.prefs = KB.load_prefs()
         self.gamepad = GamepadManager()
+        self.gp_cursor = [S.SCREEN_W / 2.0, S.SCREEN_H / 2.0]
+        self.gp_cursor_active = False
         self.options_ui = menus.OptionsControlsOverlay(
             self.keybinds, KB.save_keybinds, lambda: setattr(self, "show_controls", False),
             gamepad_binds=self.gamepad_binds, on_save_gp_cb=KB.save_gamepad_binds,
@@ -743,6 +745,8 @@ class Game:
         if e.type == pygame.QUIT:
             self.quit()
             return
+        if e.type == pygame.MOUSEMOTION and not getattr(e, "gp_synth", False):
+            self.gp_cursor = [float(e.pos[0]), float(e.pos[1])]
         if hasattr(pygame, "WINDOWFOCUSLOST") and e.type == pygame.WINDOWFOCUSLOST:
             if self.state == "play" and not self.inv_ui.open:
                 self.state = "paused"
@@ -890,6 +894,41 @@ class Game:
             scatter(self.level, p.x + p.fx * 24, p.y - 10, h.id, h.count, 50, h.dur)
             p.inv.slots[p.inv.selected] = None
 
+    def _update_gamepad_pointer(self, dt):
+        gp = self.gamepad
+        if abs(gp.aim[0]) > 0.05 or abs(gp.aim[1]) > 0.05:
+            self.gp_cursor[0] = max(0.0, min(S.SCREEN_W - 1.0, self.gp_cursor[0] + gp.aim[0] * 680.0 * dt))
+            self.gp_cursor[1] = max(0.0, min(S.SCREEN_H - 1.0, self.gp_cursor[1] + gp.aim[1] * 680.0 * dt))
+            self.gp_cursor_active = True
+            pos = (int(self.gp_cursor[0]), int(self.gp_cursor[1]))
+            try:
+                pygame.mouse.set_pos(pos)
+            except Exception:
+                pass
+            self.handle_event(pygame.event.Event(pygame.MOUSEMOTION, {"pos": pos, "rel": (0, 0), "buttons": (0, 0, 0), "gp_synth": True}))
+
+        in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.show_lore
+                   or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open
+                   or self.trade_ui.open or self.chat_ui.open)
+        if in_menu and (gp.just_pressed & {"attack", "interact"}):
+            self.gp_cursor_active = True
+            pos = (int(self.gp_cursor[0]), int(self.gp_cursor[1]))
+            btn = 3 if (self.inv_ui.open and "interact" in gp.just_pressed) else 1
+            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": pos, "button": btn}))
+            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, {"pos": pos, "button": btn}))
+            return True
+        if in_menu and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
+            if self.show_controls:
+                self.show_controls = False
+                return True
+            if self.show_lore:
+                self.show_lore = False
+                return True
+            if self.state == "paused" and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
+                self.resume()
+                return True
+        return False
+
     # ══ actualización ════════════════════════════════════════════════════
     def update(self, dt):
         dt = min(dt, 0.05)
@@ -897,6 +936,10 @@ class Game:
         self.gamepad.poll(self.gamepad_binds)
         if self.show_controls:
             self.options_ui.poll_gamepad(self.gamepad)
+            if not self.options_ui.listening_action:
+                self._update_gamepad_pointer(dt)
+            return
+        if self._update_gamepad_pointer(dt):
             return
         if self.state == "title":
             self.bg_t += dt
@@ -1050,8 +1093,8 @@ class Game:
         block = bool(buttons[2]) and not self.inv_ui.open
         p.update(dt, self.level, tuple(mv), run, block)
         if "attack" in gp.held_actions and not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.trade_ui.open and not self.fade_job:
-            if gp.aim[0] != 0.0 or gp.aim[1] != 0.0:
-                awx, awy = p.x + gp.aim[0] * 56, p.y - 14 + gp.aim[1] * 56
+            if gp.aim[0] != 0.0 or gp.aim[1] != 0.0 or self.gp_cursor_active:
+                awx, awy = self.gp_cursor[0] + self.cam[0], self.gp_cursor[1] + self.cam[1]
             elif self.focus and self.focus[0] in ("object", "struct") and self.focus[1]:
                 fo = self.focus[1]
                 awx, awy = (fo.center() if self.focus[0] == "struct" else (fo.x, fo.y - 14))
@@ -1160,6 +1203,11 @@ class Game:
             else:
                 self.set_mouse_visible(False)
                 self.hud.draw_cursor(scr, self._cursor_active())
+        if self.gp_cursor_active and self.gamepad.connected_name:
+            gx, gy = int(self.gp_cursor[0]), int(self.gp_cursor[1])
+            pygame.draw.circle(scr, (20, 24, 34), (gx, gy), 10, 3)
+            pygame.draw.circle(scr, S.C_GOLD, (gx, gy), 8, 2)
+            pygame.draw.circle(scr, (255, 255, 255), (gx, gy), 3)
 
     def _draw_title(self, scr):
         lv = self.bg_level
