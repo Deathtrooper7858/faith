@@ -166,10 +166,14 @@ class Game:
             try:
                 import platform
                 win = getattr(platform, "window", None)
-                fn = getattr(win, "__faithToggleFullscreen", None) if win else None
-                if callable(fn):
-                    fn()
-                    return
+                if win:
+                    handled = win.eval("Date.now() - (window.__faithFsHandledAt || 0) < 500")
+                    if handled:
+                        return
+                    fn = getattr(win, "__faithToggleFullscreen", None)
+                    if callable(fn):
+                        fn()
+                        return
             except Exception:
                 pass
         try:
@@ -934,6 +938,14 @@ class Game:
         dt = min(dt, 0.05)
         self.fps = self.fps * 0.95 + (1.0 / max(dt, 1e-3)) * 0.05
         self.gamepad.poll(self.gamepad_binds)
+        if sys.platform == "emscripten" or "pygbag" in sys.modules:
+            try:
+                import platform
+                win = getattr(platform, "window", None)
+                if win:
+                    win.__faithFsBtnActive = bool(self.show_controls)
+            except Exception:
+                pass
         if self.show_controls:
             self.options_ui.poll_gamepad(self.gamepad)
             if not self.options_ui.listening_action:

@@ -99,6 +99,8 @@ def patch_web(web_dir="build/web"):
     }, true);
     window.IS_FAITH_APK = (/Android|iPhone|iPad|iPod|FaithAPK/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)) || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
     window.IS_FAITH_MOBILE = window.IS_FAITH_APK || (!!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) && (navigator.maxTouchPoints || 0) > 0);
+    window.__faithFsBtnActive = false;
+    window.__faithFsHandledAt = 0;
     window.__faithIsFullscreen = function() {
         return !!(document.fullscreenElement || document.webkitFullscreenElement);
     };
@@ -106,20 +108,56 @@ def patch_web(web_dir="build/web"):
         try {
             if (window.__faithIsFullscreen()) {
                 var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
-                if (exitFn) exitFn.call(document);
+                if (exitFn) {
+                    var p = exitFn.call(document);
+                    if (p && p.catch) p.catch(function(){});
+                }
                 return false;
             } else {
                 var el = document.documentElement || document.getElementById("canvas") || document.body;
                 var reqFn = el && (el.requestFullscreen || el.webkitRequestFullscreen);
-                if (reqFn) reqFn.call(el);
+                if (reqFn) {
+                    var p2 = reqFn.call(el);
+                    if (p2 && p2.catch) p2.catch(function(){});
+                }
                 return true;
             }
         } catch (err) {
             return false;
         }
     };
+    (function() {
+        function handleFsGesture(ev) {
+            if (!window.__faithFsBtnActive) return;
+            var cv = document.getElementById("canvas");
+            if (!cv) return;
+            var r = cv.getBoundingClientRect();
+            if (!r || r.width <= 0 || r.height <= 0) return;
+            var pt = (ev.changedTouches && ev.changedTouches[0]) || ev;
+            if (typeof pt.clientX !== "number") return;
+            var scale = Math.min(r.width / 1280, r.height / 720);
+            var dw = 1280 * scale, dh = 720 * scale;
+            var ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+            var gx = (pt.clientX - ox) / scale, gy = (pt.clientY - oy) / scale;
+            // Botón Pant. Comp en OptionsControlsOverlay: x=894, y=125, w=158, h=34
+            if (gx >= 886 && gx <= 1060 && gy >= 118 && gy <= 166) {
+                if (Date.now() - window.__faithFsHandledAt > 350) {
+                    window.__faithFsHandledAt = Date.now();
+                    window.__faithToggleFullscreen();
+                }
+            }
+        }
+        window.addEventListener("pointerup", handleFsGesture, true);
+        window.addEventListener("touchend", handleFsGesture, true);
+        window.addEventListener("click", handleFsGesture, true);
+    })();
+    window.addEventListener("gamepadconnected", function() {});
     window.__faithGetGamepads = function() {
         try {
+            if (window.FaithNativeGamepad && window.FaithNativeGamepad.getStateJson) {
+                var nat = window.FaithNativeGamepad.getStateJson();
+                if (nat && nat !== "[]") return nat;
+            }
             if (!navigator.getGamepads) return "[]";
             var pads = navigator.getGamepads();
             var out = [];

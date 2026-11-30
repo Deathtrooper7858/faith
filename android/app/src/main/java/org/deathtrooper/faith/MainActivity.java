@@ -2,8 +2,12 @@ package org.deathtrooper.faith;
 
 import android.os.Build;
 import android.os.Bundle;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.view.WindowCompat;
@@ -12,6 +16,125 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private final float[] gpAxes = new float[4];
+    private final int[] gpButtons = new int[16];
+    private volatile String gpName = "";
+
+    private class FaithGamepadBridge {
+        @JavascriptInterface
+        public String getStateJson() {
+            String name = gpName;
+            if (name == null || name.isEmpty()) {
+                try {
+                    for (int id : InputDevice.getDeviceIds()) {
+                        InputDevice dev = InputDevice.getDevice(id);
+                        if (dev == null || dev.isVirtual()) continue;
+                        int src = dev.getSources();
+                        if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+                            name = dev.getName();
+                            gpName = name;
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (name == null || name.isEmpty()) return "[]";
+            String safeName = name.replace("\\", "\\\\").replace("\"", "\\\"");
+            StringBuilder sb = new StringBuilder();
+            sb.append("[{\"index\":0,\"id\":\"").append(safeName).append("\",\"axes\":[");
+            for (int i = 0; i < 4; i++) {
+                if (i > 0) sb.append(",");
+                sb.append(gpAxes[i]);
+            }
+            sb.append("],\"buttons\":[");
+            for (int i = 0; i < 16; i++) {
+                if (i > 0) sb.append(",");
+                sb.append(gpButtons[i]);
+            }
+            sb.append("]}]");
+            return sb.toString();
+        }
+    }
+
+    private int mapKeyCodeToBtn(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_A: return 0;
+            case KeyEvent.KEYCODE_BUTTON_B: return 1;
+            case KeyEvent.KEYCODE_BUTTON_X: return 2;
+            case KeyEvent.KEYCODE_BUTTON_Y: return 3;
+            case KeyEvent.KEYCODE_BUTTON_L1: return 4;
+            case KeyEvent.KEYCODE_BUTTON_R1: return 5;
+            case KeyEvent.KEYCODE_BUTTON_L2: return 6;
+            case KeyEvent.KEYCODE_BUTTON_R2: return 7;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return 8;
+            case KeyEvent.KEYCODE_BUTTON_START: return 9;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: return 10;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return 11;
+            case KeyEvent.KEYCODE_DPAD_UP: return 12;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 13;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 14;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 15;
+            default: return -1;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int src = event.getSource();
+        boolean isGp = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (src & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+        if (isGp) {
+            int btn = mapKeyCodeToBtn(event.getKeyCode());
+            if (btn >= 0) {
+                InputDevice dev = event.getDevice();
+                if (dev != null) gpName = dev.getName();
+                gpButtons[btn] = (event.getAction() == KeyEvent.ACTION_DOWN) ? 1 : 0;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        int src = event.getSource();
+        if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
+            InputDevice dev = event.getDevice();
+            if (dev != null) gpName = dev.getName();
+            float lx = event.getAxisValue(MotionEvent.AXIS_X);
+            float ly = event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
+            if (Math.abs(rx) < 0.05f && Math.abs(ry) < 0.05f) {
+                float arx = event.getAxisValue(MotionEvent.AXIS_RX);
+                float ary = event.getAxisValue(MotionEvent.AXIS_RY);
+                if (Math.abs(arx) > 0.05f || Math.abs(ary) > 0.05f) {
+                    rx = arx;
+                    ry = ary;
+                }
+            }
+            gpAxes[0] = Math.abs(lx) > 0.12f ? lx : 0f;
+            gpAxes[1] = Math.abs(ly) > 0.12f ? ly : 0f;
+            gpAxes[2] = Math.abs(rx) > 0.12f ? rx : 0f;
+            gpAxes[3] = Math.abs(ry) > 0.12f ? ry : 0f;
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            gpButtons[14] = hx < -0.5f ? 1 : 0;
+            gpButtons[15] = hx > 0.5f ? 1 : 0;
+            gpButtons[12] = hy < -0.5f ? 1 : 0;
+            gpButtons[13] = hy > 0.5f ? 1 : 0;
+            float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
+            gpButtons[6] = lt > 0.45f ? 1 : 0;
+            gpButtons[7] = rt > 0.45f ? 1 : 0;
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -79,6 +202,7 @@ public class MainActivity extends BridgeActivity {
                 webView.setVerticalScrollBarEnabled(false);
                 webView.setHorizontalScrollBarEnabled(false);
                 webView.setBackgroundColor(0xFF0C0D14);
+                webView.addJavascriptInterface(new FaithGamepadBridge(), "FaithNativeGamepad");
 
                 String ua = settings.getUserAgentString();
                 if (ua != null && !ua.contains("FaithAPK")) {
