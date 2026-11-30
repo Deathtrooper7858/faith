@@ -112,12 +112,21 @@ class Lighting:
             g = _glow(rr, col, inten)
             lay.blit(g, (int(sx - rr), int(sy - rr)), special_flags=pygame.BLEND_RGB_ADD)
 
-        try:
-            big = pygame.transform.smoothscale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2), self.scaled_layer)
-        except (TypeError, pygame.error):
-            big = pygame.transform.scale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
+        is_fast_mode = (
+            sys.platform in ("android", "emscripten")
+            or "pygbag" in sys.modules
+            or "ANDROID_ARGUMENT" in os.environ
+            or hasattr(sys, "getandroidapilevel")
+        )
+        if is_fast_mode:
+            big = pygame.transform.scale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2), self.scaled_layer)
+        else:
+            try:
+                big = pygame.transform.smoothscale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2), self.scaled_layer)
+            except (TypeError, pygame.error):
+                big = pygame.transform.scale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
         screen.blit(big, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        if darkness > 45 and self._vignette:
+        if not is_fast_mode and darkness > 45 and self._vignette:
             screen.blit(self._vignette, (0, 0))
 
 

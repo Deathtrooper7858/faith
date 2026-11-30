@@ -199,7 +199,8 @@ class _InputBox:
             if sys.platform == "emscripten":
                 try:
                     import platform
-                    val = platform.window.prompt(self.placeholder or "Ingresa texto:", self.text)
+                    lbl = (self.placeholder or "Ingresa texto:").encode("ascii", "ignore").decode("ascii") or "Texto:"
+                    val = platform.window.prompt(lbl, self.text)
                     if val is not None:
                         self.text = str(val)[:self.max_len]
                 except Exception:
@@ -567,7 +568,7 @@ class NPCDialogOverlay:
     def handle_event(self, e, game):
         if not self.open:
             return False
-        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, pygame.K_e):
             self.close()
             return True
         pos = None
@@ -659,7 +660,7 @@ class QuestPartyOverlay:
     def handle_event(self, e, game):
         if not self.open:
             return False
-        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, pygame.K_j):
             self.open = False
             return True
         if self.code_box.key_event(e) or self.name_box.key_event(e):
@@ -763,10 +764,10 @@ def draw_active_quests_hud(surf, quests, is_apk=False):
         return
     from ..world.quests import QUESTS
     items_list = list(quests.active.items())[:4]
-    w = 248 if not is_apk else 215
+    w = 248 if not is_apk else 206
     h = 28 + len(items_list) * 38
     x = S.SCREEN_W - w - 14
-    y = 78 if is_apk else 94
+    y = 206 if not is_apk else 202
     W.panel(surf, (x, y, w, h), 145, 10, (82, 92, 128), (14, 16, 26), shadow=False)
     W.text(surf, "Misiones activas [J]", (x + 10, y + 6), 17, S.C_GOLD)
     for i, (qid, prog) in enumerate(items_list):

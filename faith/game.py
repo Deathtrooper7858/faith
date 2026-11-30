@@ -272,11 +272,13 @@ class Game:
         self.elapsed = float(room.get("elapsed", 0.0))
         self.quests = QuestManager()
         self.weather = lighting.Weather(self.seed)
+        self.npcs, self.settlements = build_world_settlements(self.overworld)
         self.mp_session = MultiplayerSession(
             self.net_client, room, self.profile["player_id"], self.profile["nickname"]
         )
+        self.mp_session.seed_initial_structs(self.overworld)
         self.mp_session.load_initial_state(self)
-        self._after_load()
+        self._after_load(rebuild_settlements=False)
         code_txt = f"Código: {room.get('code', '')}"
         self.hud.show_banner(room.get("name", "Multijugador"), f"En línea · {code_txt}", 4.0)
         self.grave_msg = ""
@@ -317,14 +319,15 @@ class Game:
         self.hud.show_banner("Día 1", "Reúne madera con las manos. Pulsa I para ver recetas.", 5.0)
         self.grave_msg = ""
 
-    def _after_load(self):
+    def _after_load(self, rebuild_settlements=True):
         self.state = "play"
         self.focus = None
         self.player.inv.cursor = None
         self.level.ensure(self.player.x, self.player.y, 2, budget=25)
         self.cam = [self.player.x - S.SCREEN_W / 2, self.player.y - 24 - S.SCREEN_H / 2]
         self.hud.minimap.reset(self.level, (int(self.player.x // TS), int(self.player.y // TS)))
-        self.npcs, self.settlements = build_world_settlements(self.overworld)
+        if rebuild_settlements:
+            self.npcs, self.settlements = build_world_settlements(self.overworld)
         self.last_day = self.day
         self.autosave_t = S.AUTOSAVE_SECONDS
         self.was_night = self.level_darkness() > 110

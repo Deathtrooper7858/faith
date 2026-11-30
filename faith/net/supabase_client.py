@@ -100,7 +100,7 @@ class SupabaseRestClient:
     def _request_web_xhr(self, method, full_url, body=None, prefer=None):
         """Petición HTTP en Pygbag/Android WebView usando XMLHttpRequest vía puente JS."""
         import platform
-        xhr = platform.window.XMLHttpRequest.new()
+        xhr = platform.window.eval("new XMLHttpRequest()")
         xhr.open(method, full_url, False)
         xhr.setRequestHeader("apikey", self.key)
         xhr.setRequestHeader("Authorization", f"Bearer {self._auth_bearer()}")

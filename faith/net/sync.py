@@ -145,11 +145,19 @@ class MultiplayerSession:
         # Caché por nivel para enviar únicamente deltas
         self._synced_removed = {}   # loc -> set[(tx, ty)]
         self._synced_structs = {}   # loc -> dict[(tx, ty)] -> json_str
+        self._base_sigs = {}        # loc -> dict[(tx, ty)] -> json_str (aldeas/castillos base)
         self._drop_ids = {}         # id(ItemDrop) -> remote uuid
         self._remote_drops = {}     # remote uuid -> ItemDrop
         self._loaded_locs = set()
         self.status_text = "Conectado"
         self.last_error = ""
+
+    def seed_initial_structs(self, level):
+        """Registra las estructuras base de aldeas/castillos para no re-subirlas ni borrarlas."""
+        loc = level_loc_key(level)
+        base = self._base_sigs.setdefault(loc, {})
+        for key, st in level.structs.items():
+            base[key] = json.dumps(st.to_json(), sort_keys=True, separators=(",", ":"))
 
     def active_remotes(self, level):
         loc = level_loc_key(level)
@@ -267,7 +275,7 @@ class MultiplayerSession:
 
         # Eliminar estructuras borradas remotamente que ya estaban sincronizadas
         for key in list(st_cache.keys()):
-            if key not in remote_keys:
+            if key not in remote_keys and key not in self._base_sigs.get(loc, {}):
                 st_cache.pop(key, None)
                 level.structs.pop(key, None)
 
@@ -306,10 +314,13 @@ class MultiplayerSession:
         st_cache = self._synced_structs.setdefault(loc, {})
         to_upsert = []
         current_keys = set()
+        base_sigs = self._base_sigs.get(loc, {})
         for key, st in list(lv.structs.items()):
             current_keys.add(key)
             sjson = st.to_json()
             sig = json.dumps(sjson, sort_keys=True, separators=(",", ":"))
+            if base_sigs.get(key) == sig and key not in st_cache:
+                continue
             if st_cache.get(key) != sig:
                 st_cache[key] = sig
                 to_upsert.append(sjson)
