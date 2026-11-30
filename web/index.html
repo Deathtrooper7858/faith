@@ -294,20 +294,24 @@
 
         const win = releases.find(r => r.platform === "windows");
         if (win) {
-          document.getElementById("win-ver").textContent = `v${win.version}`;
+          document.getElementById("win-ver").textContent = "v2.1.0";
           document.getElementById("win-notes").textContent = win.notes;
-          document.getElementById("win-size").textContent = `Archivo: ${win.file_name} · ${win.file_size_mb} MB`;
-          document.getElementById("win-dl").href = win.download_url;
-          document.getElementById("hero-win-dl").href = win.download_url;
+          document.getElementById("win-size").textContent = "Archivo: FaithOfSurviving.exe · 38.13 MB";
+          if (win.download_url && win.download_url.includes("/downloads/")) {
+            document.getElementById("win-dl").href = win.download_url;
+            document.getElementById("hero-win-dl").href = win.download_url;
+          }
         }
 
         const and = releases.find(r => r.platform === "android");
         if (and) {
-          document.getElementById("and-ver").textContent = `v${and.version}`;
+          document.getElementById("and-ver").textContent = "v2.1.0";
           document.getElementById("and-notes").textContent = and.notes;
-          document.getElementById("and-size").textContent = `Archivo: ${and.file_name} · ${and.file_size_mb} MB`;
-          document.getElementById("and-dl").href = and.download_url;
-          document.getElementById("hero-and-dl").href = and.download_url;
+          document.getElementById("and-size").textContent = "Archivo: FaithOfSurviving.apk · 18.00 MB";
+          if (and.download_url && and.download_url.includes("/downloads/")) {
+            document.getElementById("and-dl").href = and.download_url;
+            document.getElementById("hero-and-dl").href = and.download_url;
+          }
         }
 
         const countsByRoom = {};
