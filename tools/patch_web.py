@@ -99,6 +99,25 @@ def patch_web(web_dir="build/web"):
     }, true);
     window.IS_FAITH_APK = (/Android|iPhone|iPad|iPod|FaithAPK/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)) || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
     window.IS_FAITH_MOBILE = window.IS_FAITH_APK || (!!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) && (navigator.maxTouchPoints || 0) > 0);
+    window.__faithIsFullscreen = function() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    };
+    window.__faithToggleFullscreen = function() {
+        try {
+            if (window.__faithIsFullscreen()) {
+                var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exitFn) exitFn.call(document);
+                return false;
+            } else {
+                var el = document.documentElement || document.getElementById("canvas") || document.body;
+                var reqFn = el && (el.requestFullscreen || el.webkitRequestFullscreen);
+                if (reqFn) reqFn.call(el);
+                return true;
+            }
+        } catch (err) {
+            return false;
+        }
+    };
     window.__faithGetGamepads = function() {
         try {
             if (!navigator.getGamepads) return "[]";

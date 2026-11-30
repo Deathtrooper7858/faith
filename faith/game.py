@@ -123,6 +123,7 @@ class Game:
             gamepad_binds=self.gamepad_binds, on_save_gp_cb=KB.save_gamepad_binds,
             prefs=self.prefs, on_save_prefs_cb=KB.save_prefs,
             get_touch_cb=lambda: self.touch.enabled, toggle_touch_cb=self.toggle_touch,
+            get_fs_cb=self.is_fullscreen, toggle_fs_cb=self.toggle_fullscreen,
         )
         self.quests = QuestManager()
         self.npcs = []
@@ -143,6 +144,35 @@ class Game:
         self.touch.visible = self.touch.enabled
         if self.touch.enabled and getattr(self.touch, "_base_surf", None) is None:
             self.touch._init_surfaces()
+
+    def is_fullscreen(self):
+        if sys.platform == "emscripten" or "pygbag" in sys.modules:
+            try:
+                import platform
+                win = getattr(platform, "window", None)
+                fn = getattr(win, "__faithIsFullscreen", None) if win else None
+                if callable(fn):
+                    return bool(fn())
+            except Exception:
+                pass
+            return False
+        return bool(pygame.display.get_surface() and (pygame.display.get_surface().get_flags() & pygame.FULLSCREEN))
+
+    def toggle_fullscreen(self):
+        if sys.platform == "emscripten" or "pygbag" in sys.modules:
+            try:
+                import platform
+                win = getattr(platform, "window", None)
+                fn = getattr(win, "__faithToggleFullscreen", None) if win else None
+                if callable(fn):
+                    fn()
+                    return
+            except Exception:
+                pass
+        try:
+            pygame.display.toggle_fullscreen()
+        except Exception:
+            pass
 
     # ══ menús / estados ══════════════════════════════════════════════════
     def _build_menus(self):

@@ -916,7 +916,8 @@ class OptionsControlsOverlay:
     """Menú de opciones, coordenadas y reasignación de teclado / mando (PC, Web, Móvil y APK)."""
 
     def __init__(self, keybinds, on_save_cb, on_close_cb, gamepad_binds=None, on_save_gp_cb=None,
-                 prefs=None, on_save_prefs_cb=None, get_touch_cb=None, toggle_touch_cb=None):
+                 prefs=None, on_save_prefs_cb=None, get_touch_cb=None, toggle_touch_cb=None,
+                 get_fs_cb=None, toggle_fs_cb=None):
         self.keybinds = keybinds
         self.on_save_cb = on_save_cb
         self.on_close_cb = on_close_cb
@@ -926,6 +927,8 @@ class OptionsControlsOverlay:
         self.on_save_prefs_cb = on_save_prefs_cb
         self.get_touch_cb = get_touch_cb
         self.toggle_touch_cb = toggle_touch_cb
+        self.get_fs_cb = get_fs_cb
+        self.toggle_fs_cb = toggle_fs_cb
         self.tab = "keyboard"  # "keyboard" | "gamepad"
         self.listening_action = None
         self.gamepad_name = ""
@@ -985,15 +988,20 @@ class OptionsControlsOverlay:
                 audio.play("click")
                 return True
             # Toggle Coordenadas
-            if pygame.Rect(x + 360, y + 60, 210, 34).collidepoint(pos):
+            if pygame.Rect(x + 350, y + 60, 184, 34).collidepoint(pos):
                 self.prefs["show_coords"] = not self.prefs.get("show_coords", False)
                 if self.on_save_prefs_cb:
                     self.on_save_prefs_cb(self.prefs)
                 audio.play("click")
                 return True
             # Toggle Táctil
-            if self.toggle_touch_cb and pygame.Rect(x + 582, y + 60, 170, 34).collidepoint(pos):
+            if self.toggle_touch_cb and pygame.Rect(x + 544, y + 60, 140, 34).collidepoint(pos):
                 self.toggle_touch_cb()
+                audio.play("click")
+                return True
+            # Toggle Pantalla Completa (Navegador / Escritorio)
+            if self.toggle_fs_cb and pygame.Rect(x + 694, y + 60, 158, 34).collidepoint(pos):
+                self.toggle_fs_cb()
                 audio.play("click")
                 return True
             # Restablecer
@@ -1040,15 +1048,21 @@ class OptionsControlsOverlay:
             W.text(surf, lbl, (rx + rw // 2, y + 77), 18, S.C_GOLD if active else S.C_TEXT, "center")
 
         c_on = self.prefs.get("show_coords", False)
-        W.panel(surf, (x + 360, y + 60, 210, 34), 235, 8, S.C_GOOD if c_on else S.C_PANEL_EDGE,
+        W.panel(surf, (x + 350, y + 60, 184, 34), 235, 8, S.C_GOOD if c_on else S.C_PANEL_EDGE,
                 (30, 54, 42) if c_on else (24, 28, 42), shadow=False)
-        W.text(surf, f"Coordenadas: {'SÍ' if c_on else 'NO'}", (x + 465, y + 77), 17, S.C_GOOD if c_on else S.C_TEXT, "center")
+        W.text(surf, f"Coords: {'SÍ' if c_on else 'NO'}", (x + 442, y + 77), 16, S.C_GOOD if c_on else S.C_TEXT, "center")
 
         if self.get_touch_cb:
             t_on = self.get_touch_cb()
-            W.panel(surf, (x + 582, y + 60, 170, 34), 235, 8, S.C_GOOD if t_on else S.C_PANEL_EDGE,
+            W.panel(surf, (x + 544, y + 60, 140, 34), 235, 8, S.C_GOOD if t_on else S.C_PANEL_EDGE,
                     (30, 54, 42) if t_on else (24, 28, 42), shadow=False)
-            W.text(surf, f"Táctil: {'SÍ' if t_on else 'NO'}", (x + 667, y + 77), 17, S.C_GOOD if t_on else S.C_TEXT, "center")
+            W.text(surf, f"Táctil: {'SÍ' if t_on else 'NO'}", (x + 614, y + 77), 16, S.C_GOOD if t_on else S.C_TEXT, "center")
+
+        if self.get_fs_cb:
+            fs_on = self.get_fs_cb()
+            W.panel(surf, (x + 694, y + 60, 158, 34), 235, 8, S.C_GOLD if fs_on else S.C_PANEL_EDGE,
+                    (52, 46, 26) if fs_on else (24, 28, 42), shadow=False)
+            W.text(surf, f"Pant. Comp: {'SÍ' if fs_on else 'NO'}", (x + 773, y + 77), 15, S.C_GOLD if fs_on else S.C_TEXT, "center")
 
         items_list = KB.KEYBIND_ORDER if self.tab == "keyboard" else KB.GAMEPAD_ORDER
         for i, (act, lbl) in enumerate(items_list):
