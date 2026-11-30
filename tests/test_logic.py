@@ -11,7 +11,7 @@ except ImportError:                       # entorno sin pygame: usar el shim de 
     sys.path.insert(0, os.path.join(ROOT, "tests", "pygame_shim"))
     import pygame  # noqa: F401
 
-from faith import items, inventory as I, settings as S
+from faith import items, inventory as I
 from faith.world import terrain as T, cavegen
 from faith.util import Noise, hash01
 
@@ -71,6 +71,22 @@ class TestInventory(unittest.TestCase):
         cur = I.slot_click(slots, 2, I.ItemStack("wood", 10), 1)   # fusionar con tope 64
         self.assertEqual(slots[2].count, 64)
         self.assertEqual(cur.count, 6)
+
+    def test_quick_move_range_moves_and_stacks(self):
+        # 32 slots: 0..7 hotbar, 8..31 backpack
+        slots = [None] * 32
+        slots[0] = I.ItemStack("wood", 10)
+        slots[8] = I.ItemStack("wood", 20)
+        # Shift-click slot 0 hacia la mochila (rango 8..31): debe apilarse en slot 8
+        I.quick_move_range(slots, 0, range(8, 32))
+        self.assertIsNone(slots[0])
+        self.assertEqual(slots[8].count, 30)
+
+        # Mover ahora de slot 8 hacia la hotbar (rango 0..8): debe colocarse en slot 0 vacío
+        I.quick_move_range(slots, 8, range(0, 8))
+        self.assertIsNone(slots[8])
+        self.assertIsNotNone(slots[0])
+        self.assertEqual(slots[0].count, 30)
 
     def test_durability_wear_breaks_tool(self):
         inv = I.Inventory()

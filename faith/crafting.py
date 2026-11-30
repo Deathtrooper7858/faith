@@ -1,5 +1,5 @@
 """Lógica de fabricación (independiente de la interfaz)."""
-from . import items, audio
+from . import audio
 from .entities.drops import scatter
 
 

@@ -3,23 +3,54 @@ Soporta multi-touch nativo con FINGERDOWN/UP/MOTION y ratón para pruebas."""
 import math
 import os
 import sys
+import time
 import pygame
-from .. import settings as S, audio
+from .. import settings as S
 from . import widgets as W
 
-IS_ANDROID = (
-    sys.platform == "android"
-    or "ANDROID_ARGUMENT" in os.environ
-    or "ANDROID_ENTRYPOINT" in os.environ
-    or hasattr(sys, "getandroidapilevel")
-)
+def is_apk_platform() -> bool:
+    """Detecta si el juego se está ejecutando como aplicación nativa APK en Android (Capacitor/Python-for-Android)."""
+    # 1. Plataforma Android nativa o python-for-android
+    if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+        return True
+    if any(k in os.environ for k in ("ANDROID_ARGUMENT", "ANDROID_ENTRYPOINT", "ANDROID_BOOTLOGO", "FAITH_APK")):
+        return True
+    # 2. Pygbag / WebAssembly dentro del WebView del APK de Android (Capacitor)
+    if sys.platform == "emscripten" or "pygbag" in sys.modules:
+        try:
+            import platform
+            window = getattr(platform, "window", None)
+            if window:
+                if getattr(window, "IS_FAITH_APK", False):
+                    return True
+                cap = getattr(window, "Capacitor", None)
+                if cap:
+                    is_native = getattr(cap, "isNativePlatform", None)
+                    if callable(is_native) and is_native():
+                        return True
+                    plat = getattr(cap, "getPlatform", None)
+                    if callable(plat) and plat() == "android":
+                        return True
+                nav = getattr(window, "navigator", None)
+                if nav:
+                    ua = str(getattr(nav, "userAgent", "")).lower()
+                    if "faithapk" in ua or "android" in ua:
+                        return True
+        except Exception:
+            pass
+    # En PC (Windows, macOS, Linux de escritorio) NUNCA es APK
+    return False
+
+
+IS_APK = is_apk_platform()
 
 
 class TouchControls:
     def __init__(self):
-        # Activado por defecto en Android o si se activa manualmente
-        self.enabled = IS_ANDROID
-        self.visible = True
+        # Los controles táctiles en pantalla son EXCLUSIVOS de la versión APK
+        self.is_apk = is_apk_platform()
+        self.enabled = self.is_apk
+        self.visible = self.is_apk
         
         # Joystick analógico virtual
         self.joy_center = (140, S.SCREEN_H - 140)
@@ -35,19 +66,25 @@ class TouchControls:
 
         # Botones de acción (centro_x, centro_y, radio, id, label)
         self.buttons = [
-            {"id": "attack", "pos": (S.SCREEN_W - 120, S.SCREEN_H - 120), "r": 48, "label": "ATACAR", "color": (210, 80, 80)},
-            {"id": "interact", "pos": (S.SCREEN_W - 225, S.SCREEN_H - 120), "r": 38, "label": "USAR [E]", "color": (90, 160, 230)},
-            {"id": "dash", "pos": (S.SCREEN_W - 105, S.SCREEN_H - 240), "r": 36, "label": "ESQUIVA", "color": (220, 180, 70)},
-            {"id": "eat", "pos": (S.SCREEN_W - 215, S.SCREEN_H - 225), "r": 32, "label": "COMER", "color": (100, 190, 120)},
-            {"id": "inv", "pos": (S.SCREEN_W - 65, 45), "r": 30, "label": "MOCHILA", "color": (160, 130, 200)},
-            {"id": "pause", "pos": (50, 45), "r": 26, "label": "PAUSA", "color": (130, 140, 160)},
+            {"id": "attack", "pos": (S.SCREEN_W - 120, S.SCREEN_H - 120), "r": 50, "label": "ATACAR", "color": (210, 80, 80)},
+            {"id": "interact", "pos": (S.SCREEN_W - 225, S.SCREEN_H - 120), "r": 40, "label": "USAR [E]", "color": (90, 160, 230)},
+            {"id": "dash", "pos": (S.SCREEN_W - 105, S.SCREEN_H - 240), "r": 38, "label": "ESQUIVA", "color": (220, 180, 70)},
+            {"id": "eat", "pos": (S.SCREEN_W - 215, S.SCREEN_H - 225), "r": 34, "label": "COMER", "color": (100, 190, 120)},
+            {"id": "inv", "pos": (S.SCREEN_W - 75, 330), "r": 38, "label": "MOCHILA", "color": (160, 130, 200)},
+            {"id": "pause", "pos": (236, 46), "r": 26, "label": "PAUSA", "color": (130, 140, 160)},
+            {"id": "chat", "pos": (306, 46), "r": 26, "label": "CHAT", "color": (90, 185, 225)},
         ]
         
         # Botones presionados actualmente
         self.pressed = set()
         self.attack_held = False
+        self.last_finger_time = 0.0
+        self._last_inv_toggle = 0.0
+        self._base_surf = None
+        self._btn_surfs = {}
 
-        self._init_surfaces()
+        if self.enabled:
+            self._init_surfaces()
 
     def _init_surfaces(self):
         # Base joystick
@@ -90,18 +127,21 @@ class TouchControls:
                     self._btn_surfs[(bid, is_down, is_focus)] = (bsurf, br)
 
     def handle_event(self, e, game):
-        # Auto-activar si se detecta cualquier toque en pantalla
-        if not self.enabled and hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            self.enabled = True
-
-        if not self.enabled:
+        # En versión de escritorio, NUNCA activar ni procesar controles táctiles en pantalla
+        if not self.is_apk or not self.enabled:
             return False
+
+        # Registrar eventos táctiles nativos
+        if hasattr(pygame, "FINGERDOWN") and e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            self.last_finger_time = time.time()
+
+        # Filtrar y consumir eventos de ratón sintéticos generados por toques para evitar dobles clics
+        is_synthetic = getattr(e, "touch", False) or (time.time() - self.last_finger_time < 0.35)
+        if is_synthetic and e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+            return True
 
         # Si el inventario está abierto o juego en pausa, no capturar controles de movimiento
         if game.state != "play" or game.inv_ui.open:
-            if hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-                # Permitir que el botón de pausa o toque general responda si aplica
-                pass
             return False
 
         # Eventos Multi-Touch nativos
@@ -114,34 +154,36 @@ class TouchControls:
         elif hasattr(pygame, "FINGERUP") and e.type == pygame.FINGERUP:
             pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
             return self._on_touch_up(e.finger_id, pos, game)
-
-        # Emulación con ratón (para pruebas en PC)
-        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-            if self._on_touch_down("mouse", e.pos, game):
-                return True
-        elif e.type == pygame.MOUSEMOTION and "mouse" in self.touches:
-            if self._on_touch_motion("mouse", e.pos, game):
-                return True
-        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and "mouse" in self.touches:
-            if self._on_touch_up("mouse", e.pos, game):
-                return True
+        # Respaldo para WebViews de Android que emiten MOUSEBUTTONDOWN en lugar de FINGERDOWN
+        elif e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            return self._on_touch_down(-1, e.pos, game)
+        elif e.type == pygame.MOUSEMOTION and -1 in self.touches:
+            return self._on_touch_motion(-1, e.pos, game)
+        elif e.type == pygame.MOUSEBUTTONUP and getattr(e, "button", 1) == 1 and -1 in self.touches:
+            return self._on_touch_up(-1, e.pos, game)
 
         return False
 
     def _on_touch_down(self, fid, pos, game):
-        # 1. Comprobar botones de acción
+        # 1. Comprobar botones de acción (priorizando el botón más cercano con amplio margen táctil)
+        best_btn = None
+        best_dist = 1e9
         for btn in self.buttons:
             bx, by = btn["pos"]
-            if math.hypot(pos[0] - bx, pos[1] - by) <= btn["r"] + 8:
-                self.touches[fid] = {"type": "btn", "id": btn["id"]}
-                self.pressed.add(btn["id"])
-                self._trigger_button(btn["id"], game)
-                return True
+            d = math.hypot(pos[0] - bx, pos[1] - by)
+            hit_r = max(btn["r"] + 22, 54)
+            if d <= hit_r and d < best_dist:
+                best_btn = btn
+                best_dist = d
 
-        # 2. Comprobar área izquierda para Joystick
-        jx, jy = self.joy_center
-        # Permitir tocar dentro del círculo o en la zona inferior izquierda de la pantalla
-        if pos[0] < S.SCREEN_W * 0.40 and pos[1] > S.SCREEN_H * 0.40:
+        if best_btn:
+            self.touches[fid] = {"type": "btn", "id": best_btn["id"]}
+            self.pressed.add(best_btn["id"])
+            self._trigger_button(best_btn["id"], game)
+            return True
+
+        # 2. Comprobar área izquierda para Joystick (respetando los slots de la hotbar que inician en x=390)
+        if pos[0] < 380 and pos[1] > 200:
             self.joy_finger = fid
             self.touches[fid] = {"type": "joy"}
             self._update_joystick(pos)
@@ -201,22 +243,25 @@ class TouchControls:
             self.is_running = False
 
     def is_touch_in_controls(self, pos):
-        if not self.enabled or not self.visible:
+        if not self.is_apk or not self.enabled or not self.visible:
             return False
-        # 1. Zona joystick (área inferior izquierda)
-        if pos[0] < S.SCREEN_W * 0.42 and pos[1] > S.SCREEN_H * 0.38:
+        # 1. Zona joystick (área inferior izquierda, sin pisar la hotbar)
+        if pos[0] < 380 and pos[1] > 200:
             return True
-        # 2. Botones de acción (esquina inferior derecha)
+        # 2. Toda la zona de botones de acción en la esquina inferior derecha
+        if pos[0] > S.SCREEN_W * 0.65 and pos[1] > S.SCREEN_H * 0.42:
+            return True
+        # 3. Zona del botón de mochila y margen derecho
+        if pos[0] > S.SCREEN_W - 160 and 240 <= pos[1] <= 420:
+            return True
+        # 4. Zona del botón pausa (esquina superior junto al reloj)
+        if pos[0] < 300 and pos[1] < 100:
+            return True
+        # 5. Comprobar botones individuales con amplio margen
         for btn in self.buttons:
             bx, by = btn["pos"]
-            if math.hypot(pos[0] - bx, pos[1] - by) <= btn["r"] + 18:
+            if math.hypot(pos[0] - bx, pos[1] - by) <= max(btn["r"] + 24, 56):
                 return True
-        # 3. Botón pausa (esquina superior izquierda)
-        if pos[0] < 120 and pos[1] < 100:
-            return True
-        # 4. Botón mochila / minimapa (esquina superior derecha)
-        if pos[0] > S.SCREEN_W - 140 and pos[1] < 120:
-            return True
         return False
 
     def _trigger_button(self, bid, game):
@@ -240,15 +285,21 @@ class TouchControls:
         elif bid == "eat":
             p.eat_held()
         elif bid == "inv":
-            if game.inv_ui.open:
-                game.inv_ui.close(game)
-            else:
-                game.inv_ui.show(game)
+            now = time.time()
+            if now - getattr(self, "_last_inv_toggle", 0.0) > 0.3:
+                self._last_inv_toggle = now
+                if game.inv_ui.open:
+                    game.inv_ui.close(game)
+                else:
+                    game.inv_ui.show(game)
         elif bid == "pause":
             game.state = "paused"
+        elif bid == "chat":
+            if getattr(game, "mp_session", None) and getattr(game, "chat_ui", None):
+                game.chat_ui.toggle_or_prompt(game.mp_session)
 
     def update(self, dt, game):
-        if not self.enabled or game.state != "play" or game.inv_ui.open:
+        if not self.is_apk or not self.enabled or game.state != "play" or game.inv_ui.open:
             return
 
         # Si el botón de ataque sigue presionado, mantener uso continuo
@@ -264,21 +315,30 @@ class TouchControls:
                 p.use(game.level, wx, wy)
 
     def draw(self, surf, game):
-        if not self.enabled or not self.visible:
+        if not self.is_apk or not self.enabled or not self.visible:
             return
-        if game.state != "play" or game.inv_ui.open:
+        if game.state != "play":
+            return
+        if game.inv_ui.open:
+            inv_btn = next((b for b in self.buttons if b["id"] == "inv"), None)
+            if inv_btn:
+                bx, by = inv_btn["pos"]
+                br = inv_btn["r"]
+                pygame.draw.circle(surf, (190, 50, 50), (bx, by), br)
+                pygame.draw.circle(surf, (255, 255, 255), (bx, by), br, 3)
+                W.text(surf, "CERRAR", (bx, by), 16, (255, 255, 255), "center")
             return
 
         # ── 1. Dibujar Joystick ──────────────────────────────────────────
         jx, jy = self.joy_center
         surf.blit(self._base_surf, (jx - self.joy_radius - 5, jy - self.joy_radius - 5))
-        if self.joy_finger:
+        if self.joy_finger is not None:
             kx, ky = self.knob_pos
             pygame.draw.line(surf, (255, 214, 92, 160), (jx, jy), (int(kx), int(ky)), 2)
 
         # Knob central
         kx, ky = int(self.knob_pos[0]), int(self.knob_pos[1])
-        knob_surf = self._knob_active if self.joy_finger else self._knob_idle
+        knob_surf = self._knob_active if self.joy_finger is not None else self._knob_idle
         surf.blit(knob_surf, (kx - self.knob_radius - 3, ky - self.knob_radius - 3))
 
         # Indicador de sprint si está activo

@@ -1,12 +1,13 @@
-"""Pantalla de inventario: mochila, equipo, fabricación y cofres (arrastrar y soltar)."""
+import math
+import time
 import pygame
 from .. import items, crafting, audio, settings as S
-from ..inventory import slot_click, quick_move
+from ..inventory import slot_click, quick_move, quick_move_range
 from ..items import ITEMS, RECIPES, CATEGORIES, ARMOR_SLOTS, ARMOR_LABELS, TIERS
 from ..entities.drops import scatter
 from ..entities import player as P
 from . import widgets as W
-from .hud import draw_slot, draw_item_in
+from .hud import draw_slot
 
 SLOT, GAP = 52, 4
 STEP = SLOT + GAP
@@ -36,6 +37,7 @@ class InventoryUI:
     # ── apertura ──────────────────────────────────────────────────────────
     def show(self, game, chest=None, tab=None):
         self.open = True
+        self.opened_at = time.time()
         self.chest = chest
         if tab is not None:
             self.cat = tab
@@ -90,8 +92,8 @@ class InventoryUI:
             hy = iy + S.GRID_ROWS * STEP + 20
             for c in range(S.HOTBAR_SLOTS):
                 self.slots.append((pygame.Rect(gx + c * STEP, hy, SLOT, SLOT), "inv", c))
-        self.close_btn = pygame.Rect(self.panel.right - 44, self.panel.top + 14, 32, 32)
-        self.sort_btn = pygame.Rect(self.panel.right - 146, self.panel.top + 14, 94, 32)
+        self.close_btn = pygame.Rect(self.panel.right - 58, self.panel.top + 10, 48, 40)
+        self.sort_btn = pygame.Rect(self.panel.right - 170, self.panel.top + 10, 104, 40)
 
     # ── acceso a contenedores ─────────────────────────────────────────────
     def _list(self, game, kind):
@@ -136,15 +138,26 @@ class InventoryUI:
             self._click(pos, 1, game)
             return True
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
+            if getattr(e, "touch", False):
+                return True
             self._click(e.pos, e.button, game)
             return True
         return False
 
     def _click(self, pos, button, game):
-        if hasattr(self, "close_btn") and self.close_btn.collidepoint(pos):
+        if hasattr(self, "close_btn") and self.close_btn.inflate(30, 30).collidepoint(pos):
             self.close(game)
             return
-        if hasattr(self, "sort_btn") and self.sort_btn.collidepoint(pos):
+        # Debounce: no permitir cerrar el inventario por toque en mochila en los primeros 300ms tras abrirse
+        # Esto previene que el mismo toque físico lo abra y lo cierre instantáneamente
+        now = time.time()
+        if hasattr(self, "opened_at") and (now - self.opened_at < 0.3):
+            pass
+        else:
+            if math.hypot(pos[0] - (S.SCREEN_W - 75), pos[1] - 330) <= 60:
+                self.close(game)
+                return
+        if hasattr(self, "sort_btn") and self.sort_btn.inflate(12, 12).collidepoint(pos):
             if self.chest is not None:
                 from ..inventory import compact_and_sort
                 compact_and_sort(self.chest.items)
@@ -188,11 +201,10 @@ class InventoryUI:
                     return
         if not self.panel.collidepoint(pos) and button == 1:
             if inv.cursor:
-                c = inv.cursor
-                scatter(game.level, game.player.x, game.player.y - 10, c.id, c.count, 90, c.dur)
+                if not inv.add(inv.cursor.id, inv.cursor.count, inv.cursor.dur):
+                    scatter(game.level, game.player.x, game.player.y - 10, inv.cursor.id, inv.cursor.count, 90, inv.cursor.dur)
                 inv.cursor = None
-            else:
-                self.close(game)
+            self.close(game)
 
     def _armor_click(self, inv, idx, button):
         if button != 1:
@@ -222,13 +234,11 @@ class InventoryUI:
             dst = self.chest.items if kind == "inv" else inv.slots
             quick_move(lst, idx, [dst])
         else:
-            hot, grid = inv.slots[:S.HOTBAR_SLOTS], inv.slots[S.HOTBAR_SLOTS:]
-            # mover entre hotbar y mochila
+            # Mover entre hotbar (0..7) y mochila (8..31) dentro de inv.slots sin clonar listas
             if idx < S.HOTBAR_SLOTS:
-                tmp = grid
-                quick_move(inv.slots, idx, [tmp])
+                quick_move_range(inv.slots, idx, range(S.HOTBAR_SLOTS, len(inv.slots)))
             else:
-                quick_move(inv.slots, idx, [hot])
+                quick_move_range(inv.slots, idx, range(0, S.HOTBAR_SLOTS))
         audio.play("click", 0.35)
 
     # ── dibujo ────────────────────────────────────────────────────────────
@@ -253,12 +263,12 @@ class InventoryUI:
         mouse = pygame.mouse.get_pos()
         if hasattr(self, "close_btn"):
             hov_x = self.close_btn.collidepoint(mouse)
-            W.panel(surf, self.close_btn, 220, 6, (180, 70, 70) if hov_x else (110, 50, 50), (40, 20, 20), shadow=False)
-            W.text(surf, "X", self.close_btn.center, 22, (255, 230, 230), "center")
+            W.panel(surf, self.close_btn, 240, 8, (215, 65, 65) if hov_x else (175, 45, 45), (255, 230, 230) if hov_x else (100, 25, 25), shadow=False)
+            W.text(surf, "✕", self.close_btn.center, 26, (255, 255, 255), "center")
         if hasattr(self, "sort_btn"):
             hov_s = self.sort_btn.collidepoint(mouse)
-            W.panel(surf, self.sort_btn, 220, 6, (90, 100, 140) if hov_s else (48, 54, 76), (24, 28, 40), shadow=False)
-            W.text(surf, "Ordenar [R]", self.sort_btn.center, 18, S.C_TEXT if not hov_s else S.C_GOLD, "center")
+            W.panel(surf, self.sort_btn, 230, 8, (95, 110, 155) if hov_s else (52, 60, 84), (255, 215, 100) if hov_s else (30, 36, 50), shadow=False)
+            W.text(surf, "Ordenar [R]", self.sort_btn.center, 18, S.C_GOLD if hov_s else S.C_TEXT, "center")
         self.hover_slot = None
         self.hover_recipe = None
         pr = self.panel

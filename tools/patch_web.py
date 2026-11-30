@@ -29,8 +29,12 @@ def patch_web(web_dir="build/web"):
     content = re.sub(r'ume_block\s*:\s*1', 'ume_block : 0', content)
     content = re.sub(r'autorun\s*:\s*0', 'autorun : 1', content)
     content = re.sub(r'gui_debug\s*:\s*2', 'gui_debug : 0', content)
+    content = re.sub(r'user_canvas_managed\s*:\s*\d+', 'user_canvas_managed : 0', content)
 
-    # 2. Patch archive extraction in python custom_site() to use the exact matching .apk
+    # 2. Patch background and archive extraction in python custom_site()
+    content = content.replace('platform.document.body.style.background = "#7f7f7f"', 'platform.document.body.style.background = "#000000"')
+    content = content.replace('platform.document.body.style.background = "#0c0d14"', 'platform.document.body.style.background = "#000000"')
+
     old_unpack_pattern = r"# unpack filesystem from compressed archive into work dir.*?platform\.run_main"
     new_unpack_code = '''# unpack filesystem from compressed archive into work dir
     import zipfile
@@ -48,8 +52,27 @@ def patch_web(web_dir="build/web"):
     # 3. Prevent UME blocking loop by forcing MM.UME = True
     content = content.replace("if not platform.window.MM.UME:", "platform.window.MM.UME = True\n    if False:")
 
-    # 4. Add error interceptor and auto-touch audio engagement script before </head>
+    # 4. Add black background styling, error interceptor and auto-touch audio engagement script before </head>
     touch_helper = '''
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <style>
+    html, body, canvas {
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background-color: #000000 !important;
+        touch-action: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        -webkit-touch-callout: none !important;
+        overscroll-behavior: none !important;
+    }
+    #infobox {
+        display: none !important;
+    }
+    </style>
     <script>
     window.addEventListener("error", function (e) {
         console.error("Intercepted Web Error:", e.message, e.filename, e.lineno);
@@ -64,6 +87,7 @@ def patch_web(web_dir="build/web"):
         e.preventDefault();
         return true;
     }, true);
+    window.IS_FAITH_APK = (navigator.userAgent.indexOf("Android") !== -1 || navigator.userAgent.indexOf("FaithAPK") !== -1 || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
     (function() {
         function unlock() {
             if (window.MM) { window.MM.UME = true; }
@@ -75,7 +99,7 @@ def patch_web(web_dir="build/web"):
     })();
     </script>
 </head>'''
-    if "</head>" in content and "window.addEventListener(\"error\"" not in content:
+    if "</head>" in content and "background-color: #000000" not in content:
         content = content.replace("</head>", touch_helper)
 
     with open(index_file, "w", encoding="utf-8") as f:

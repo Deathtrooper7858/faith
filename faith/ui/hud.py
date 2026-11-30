@@ -3,7 +3,6 @@ import math
 import pygame
 from .. import items, settings as S
 from ..fx import lighting
-from ..inventory import Inventory
 from . import widgets as W
 from .minimap import Minimap
 
@@ -65,7 +64,7 @@ class Toasts:
         self.items = [t for t in self.items if t[2] > 0]
 
     def draw(self, surf):
-        y = S.SCREEN_H // 2 + 40
+        y = 214
         for text, col, life, icon, _k, _n in reversed(self.items):
             a = min(1.0, life / 0.6)
             s = W.render(text, 24, col)
@@ -144,7 +143,7 @@ class HUD:
             surf.blit(self.vig_red, (0, 0))
 
     def _vitals(self, surf, p):
-        x, y, w, h = 16, S.SCREEN_H - 136, 262, 118
+        x, y, w, h = 16, 86, 262, 118
         W.panel(surf, (x, y, w, h), 215, 12)
         rows = [("hp", p.hp, S.MAX_HEALTH, S.C_HP), ("food", p.food, S.MAX_FOOD, S.C_FOOD),
                 ("thirst", p.thirst, S.MAX_THIRST, S.C_WATER), ("stam", p.stamina, S.MAX_STAMINA, S.C_STAMINA)]
@@ -174,7 +173,8 @@ class HUD:
             rr = r.inflate(6, 6) if sel else r
             if sel:
                 rr.y -= 4
-            draw_slot(surf, rr, p.inv.slots[i], selected=sel)
+            hov = rr.collidepoint((mx, my)) and not sel
+            draw_slot(surf, rr, p.inv.slots[i], selected=sel, hover=hov)
             W.text(surf, str(i + 1), (r.x + 6, r.y + 4), 18, S.C_DIM if not sel else S.C_GOLD)
         if self.held_name_t > 0:
             h = p.inv.held()

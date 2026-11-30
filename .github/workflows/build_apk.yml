@@ -72,15 +72,20 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v1.0.2-android
-          name: "Faith of Surviving v1.0.2 (Android APK)"
+          tag_name: v1.0.3-android
+          name: "Faith of Surviving v1.0.3 (Android APK)"
+          make_latest: true
           body: |
-            ## Faith of Surviving v1.0.2 - Android APK
+            ## Faith of Surviving v1.0.3 - Android APK
             
-            Nueva versión con actualizaciones de jugabilidad, inventario, iluminación y controles táctiles optimizados.
+            Nueva versión con auditoría completa de estabilidad, seguridad, controles e inventario.
             
             - **Archivo:** `FaithOfSurviving.apk`
-            - **Novedades en v1.0.2:**
+            - **Novedades en v1.0.3:**
+              - Corrección crítica de pérdida de objetos en inventario al usar Shift+Clic.
+              - Corrección del bloqueo de controles de ratón en escritorio por emulación táctil.
+              - Corrección de botones de menú (doble activación en silencio y controles táctiles).
+              - Optimización visual de capas de interfaz y marcadores en el mundo.
               - Nuevas mejoras en la interfaz de inventario y widgets interactivos.
               - Actualizaciones de iluminación y renderizado de drops.
               - Refinamiento de controles táctiles en pantalla y respuesta del joystick.

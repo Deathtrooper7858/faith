@@ -5,11 +5,11 @@ import random
 import pygame
 from .. import settings as S
 from ..fx.particles import ParticleSystem
-from ..util import dist, hash01
+from ..util import dist
 from . import terrain as T
 from . import tiles as tilegfx
 from . import cavegen
-from .objects import WorldObject, make_ore_kind, SPECS as OBJ_SPECS
+from .objects import WorldObject, SPECS as OBJ_SPECS
 from .structures import Structure, SPECS as STRUCT_SPECS
 
 TS = S.TILE
@@ -272,18 +272,20 @@ class Level:
                 for o in ch.objects:
                     if cx - m < o.x < cx + S.SCREEN_W + m and cy - m < o.y < cy + S.SCREEN_H + m + 120:
                         draw.append((o.sort_y, 0, o))
-        for ty in range(cy // TS - 1, (cy + S.SCREEN_H) // TS + 2):
-            for tx in range(cx // TS - 1, (cx + S.SCREEN_W) // TS + 2):
-                st = self.structs.get((tx, ty))
-                if st:
-                    draw.append((st.sort_y, 1, st))
+        for st in self.structs.values():
+            sx = st.tx * TS
+            sy = st.ty * TS
+            if cx - TS < sx < cx + S.SCREEN_W + TS and cy - TS < sy < cy + S.SCREEN_H + TS:
+                draw.append((st.sort_y, 1, st))
         for mob in self.mobs:
             if cx - 120 < mob.x < cx + S.SCREEN_W + 120 and cy - 120 < mob.y < cy + S.SCREEN_H + 160:
                 draw.append((mob.sort_y, 2, mob))
         for p in self.projectiles:
-            draw.append((p.y + 14, 3, p))
+            if cx - 40 < p.x < cx + S.SCREEN_W + 40 and cy - 40 < p.y < cy + S.SCREEN_H + 40:
+                draw.append((p.y + 14, 3, p))
         for d in self.drops:
-            draw.append((d.y, 3, d))
+            if cx - 40 < d.x < cx + S.SCREEN_W + 40 and cy - 40 < d.y < cy + S.SCREEN_H + 40:
+                draw.append((d.y, 3, d))
         for e in extra_drawables:
             draw.append((e.sort_y, 2, e))
         draw.sort(key=lambda d: (d[0], d[1]))
@@ -420,7 +422,6 @@ class Cave(Level):
         self.spawn_tile = g["spawn"]
         self.exit_door = g["door"]
         self._pre = {}
-        rng = random.Random(seed + 5)
         self._add_pre(WorldObject("cavedoor", (g["door"][0] + 0.5) * TS, (g["door"][1] + 1) * TS, "cave-exit"))
         for (tx, ty), kind in g["ores"]:
             self._add_pre(WorldObject(kind, (tx + 0.5) * TS, (ty + 0.9) * TS, f"{kind}:{tx}:{ty}"))

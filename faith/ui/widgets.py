@@ -1,5 +1,4 @@
 """Piezas básicas de interfaz: texto cacheado, paneles, barras, botones, tooltips."""
-import math
 import pygame
 from .. import settings as S
 
@@ -139,7 +138,7 @@ class Button:
         text(surf, self.label, r.center, self.size, col, "center")
 
     def click(self, pos):
-        if self.enabled and self.rect.collidepoint(pos) and self.cb:
+        if self.enabled and self.rect.inflate(36, 20).collidepoint(pos) and self.cb:
             self.cb()
             return True
         return False

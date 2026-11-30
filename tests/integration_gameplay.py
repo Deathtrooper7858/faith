@@ -1,4 +1,4 @@
-import os, sys, time, math, random
+import os, sys, math
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # estas pruebas usan los ayudantes sim_* del shim (siempre headless)
 sys.path.insert(0, os.path.join(ROOT, "tests", "pygame_shim"))
@@ -7,7 +7,6 @@ os.environ["FAITH_SAVE_DIR"] = "/tmp/faith_save"
 import pygame
 from faith.game import Game
 from faith import settings as S, items
-from faith.world import terrain as T
 
 g = Game()
 def frames(n, dt=1/60):
@@ -33,20 +32,27 @@ assert p.inv.count("wood") >= 2
 # 2) fabricar herramientas
 from faith import crafting
 p.inv.add("wood", 20); p.inv.add("stone", 20); p.inv.add("fiber", 6); p.inv.add("coal", 6); p.inv.add("meat", 3)
+p.inv.add("plank", 10); p.inv.add("stick", 5)
 rec = lambda res, st="hand": next(r for r in items.RECIPES if r.result == res and r.station == st)
 for res, st in (("plank","hand"),("stick","hand"),("crafting-table","hand"),("wood-axe","hand"),("wood-pickaxe","hand"),("wood-sword","hand")):
     try: r = rec(res, st)
     except StopIteration: print("sin receta", res); continue
     print(res, crafting.craft(r, lv, p, 1, g))
-p.inv.add("plank", 10)
 print("inventario:", [(s.id, s.count) for s in p.inv.slots if s])
 
 # 3) colocar mesa, usar horno
-for i,s in enumerate(p.inv.slots):
-    if s and s.id == "crafting-table": p.inv.select(i)
+for i, s in enumerate(p.inv.slots):
+    if s and s.id == "crafting-table":
+        if i >= S.HOTBAR_SLOTS:
+            p.inv.slots[0], p.inv.slots[i] = p.inv.slots[i], p.inv.slots[0]
+            p.inv.select(0)
+        else:
+            p.inv.select(i)
+        break
 p.teleport(0, 0); p.fx, p.fy = 1, 0
 pygame.sim_mouse((int(0 + 130 - g.cam[0]), int(0 - g.cam[1])), (1,0,0)); frames(3); pygame.sim_mouse((640,360),(0,0)); frames(2)
 print("estructuras:", [(s.kind, s.tx, s.ty) for s in lv.structs.values()])
+assert any(s.kind == "crafting_table" for s in lv.structs.values()), "La mesa de crafteo debe quedar colocada"
 
 # 4) abrir inventario
 g.inv_ui.show(g); frames(3); pygame.screenshot("/tmp/shot_inv.png")

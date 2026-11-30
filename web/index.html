@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Faith of Surviving — Descargas y Servidores en Vivo</title>
+  <link rel="icon" type="image/png" href="../assets/icon.png" />
+  <style>
+    :root {
+      --bg: #080a12;
+      --surface: #121624;
+      --surface-alt: #181d30;
+      --border: #2a314d;
+      --text: #eef1f8;
+      --muted: #98a2bd;
+      --gold: #ffd45c;
+      --gold-dim: #cfa338;
+      --good: #52d681;
+      --accent: #5fa8ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top center, #171d33 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 1.5rem; padding-bottom: 2rem; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 1rem; }
+    .brand img {
+      width: 64px; height: 64px; border-radius: 14px;
+      border: 2px solid var(--gold); background: #0d101b;
+    }
+    .brand h1 { font-size: 1.9rem; letter-spacing: 0.04em; color: var(--gold); }
+    .brand p { color: var(--muted); font-size: 0.95rem; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.9rem;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+    .dot.loading { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+    .hero { margin: 2.2rem 0; }
+    .hero h2 { font-size: 1.55rem; margin-bottom: 0.5rem; }
+    .hero p { color: var(--muted); max-width: 72ch; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem; margin-top: 1.5rem;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 1.5rem; display: flex; flex-direction: column; gap: 0.9rem;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; }
+    .badge {
+      font-size: 0.78rem; font-weight: 600; padding: 0.25rem 0.65rem;
+      border-radius: 999px; background: var(--surface-alt); color: var(--gold);
+      border: 1px solid var(--border);
+    }
+    .card h3 { font-size: 1.25rem; }
+    .meta { font-size: 0.88rem; color: var(--muted); }
+    .btn {
+      display: inline-block; text-align: center; text-decoration: none;
+      font-weight: 700; padding: 0.85rem 1.2rem; border-radius: 10px;
+      background: var(--gold); color: #11131d; transition: transform 0.12s ease, background 0.15s ease;
+      margin-top: auto;
+    }
+    .btn:hover { background: #ffe082; transform: translateY(-1px); }
+    .btn.secondary { background: var(--accent); color: #09111e; }
+    .btn.secondary:hover { background: #82bcff; }
+    section { margin-top: 2.8rem; }
+    section h2 { font-size: 1.35rem; margin-bottom: 1rem; color: var(--gold); }
+    .rooms-list {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; overflow: hidden;
+    }
+    .room-row {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      padding: 0.95rem 1.25rem; border-bottom: 1px solid var(--border); gap: 0.75rem;
+    }
+    .room-row:last-child { border-bottom: none; }
+    .room-name { font-weight: 600; }
+    .room-meta { font-size: 0.85rem; color: var(--muted); }
+    .empty { padding: 1.5rem; color: var(--muted); text-align: center; }
+    footer {
+      margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 0.85rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="brand">
+        <img src="../assets/icon.png" alt="Icono de Faith of Surviving" />
+        <div>
+          <h1>FAITH OF SURVIVING</h1>
+          <p>Supervivencia 2D en mundo infinito · Cross-play Windows y Android</p>
+        </div>
+      </div>
+      <div class="status-pill" id="server-status">
+        <span class="dot loading" id="status-dot"></span>
+        <span id="status-text">Conectando a Supabase...</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h2>Descarga oficial del juego</h2>
+      <p>
+        Juega en modo local o conéctate automáticamente al Servidor General y salas personalizadas
+        compartidas entre jugadores de Windows y dispositivos Android.
+      </p>
+
+      <div class="grid" id="releases-grid">
+        <article class="card">
+          <div class="card-header">
+            <h3>Windows (.exe)</h3>
+            <span class="badge" id="win-ver">Cargando...</span>
+          </div>
+          <p class="meta" id="win-notes">Obteniendo información desde Supabase...</p>
+          <p class="meta" id="win-size"></p>
+          <a class="btn" id="win-dl" href="#" download>Descargar para Windows (.exe)</a>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h3>Android (.apk)</h3>
+            <span class="badge" id="and-ver">Cargando...</span>
+          </div>
+          <p class="meta" id="and-notes">Obteniendo información desde Supabase...</p>
+          <p class="meta" id="and-size"></p>
+          <a class="btn secondary" id="and-dl" href="#" download>Descargar para Android (.apk)</a>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Servidores y salas en vivo</h2>
+      <div class="rooms-list" id="rooms-list">
+        <div class="empty">Consultando salas activas en Supabase...</div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Faith of Surviving · Conectado a Supabase · <a href="https://github.com/butcher7858/faith-of-surviving" target="_blank" rel="noopener noreferrer" style="color: var(--gold); text-decoration: none;">GitHub</a> · <a href="https://faith-of-surviving.vercel.app" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: none;">Vercel</a></span>
+      <span id="players-total">Jugadores en línea: --</span>
+    </footer>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://ydhyhtaticktwbeceoyw.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_YJeM9GVDhq7lc525zsJpWg_mtpY3k_W";
+
+    async function sbFetch(path) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`,
+          "Accept": "application/json"
+        }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function loadData() {
+      const dot = document.getElementById("status-dot");
+      const statusText = document.getElementById("status-text");
+      try {
+        const [releases, rooms, onlinePlayers] = await Promise.all([
+          sbFetch("app_releases?select=platform,version,file_name,download_url,file_size_mb,notes&is_latest=eq.true&order=created_at.desc"),
+          sbFetch("rooms?select=id,code,name,is_general,seed,max_players,is_private&order=is_general.desc,updated_at.desc&limit=20"),
+          sbFetch("room_players?select=room_id,player_id&is_online=eq.true")
+        ]);
+
+        dot.classList.remove("loading");
+        statusText.textContent = "Servidor Supabase en línea";
+
+        const win = releases.find(r => r.platform === "windows");
+        if (win) {
+          document.getElementById("win-ver").textContent = `v${win.version}`;
+          document.getElementById("win-notes").textContent = win.notes;
+          document.getElementById("win-size").textContent = `Archivo: ${win.file_name} · ${win.file_size_mb} MB`;
+          document.getElementById("win-dl").href = win.download_url;
+        }
+
+        const and = releases.find(r => r.platform === "android");
+        if (and) {
+          document.getElementById("and-ver").textContent = `v${and.version}`;
+          document.getElementById("and-notes").textContent = and.notes;
+          document.getElementById("and-size").textContent = `Archivo: ${and.file_name} · ${and.file_size_mb} MB`;
+          document.getElementById("and-dl").href = and.download_url;
+        }
+
+        const countsByRoom = {};
+        for (const p of onlinePlayers) {
+          countsByRoom[p.room_id] = (countsByRoom[p.room_id] || 0) + 1;
+        }
+        document.getElementById("players-total").textContent = `Jugadores en línea: ${onlinePlayers.length}`;
+
+        const list = document.getElementById("rooms-list");
+        if (!rooms.length) {
+          list.innerHTML = '<div class="empty">No hay salas registradas.</div>';
+          return;
+        }
+        list.innerHTML = rooms.map(r => {
+          const count = countsByRoom[r.id] || 0;
+          const tag = r.is_general ? "Servidor Principal" : (r.is_private ? "Sala Privada" : "Sala Pública");
+          return `
+            <div class="room-row">
+              <div>
+                <div class="room-name">${r.name} <span class="badge">${tag}</span></div>
+                <div class="room-meta">Código: ${r.code} · Semilla: ${r.seed}</div>
+              </div>
+              <div class="badge">${count} / ${r.max_players} jugadores</div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        dot.style.background = "#e05252";
+        dot.style.boxShadow = "0 0 8px #e05252";
+        statusText.textContent = "Sin conexión con Supabase";
+        console.error(err);
+      }
+    }
+
+    loadData();
+    setInterval(loadData, 15000);
+  </script>
+</body>
+</html>

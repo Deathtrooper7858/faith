@@ -1,5 +1,11 @@
 """Pruebas unitarias para los controles táctiles de Android."""
+import os
+import sys
 import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
 from faith.ui.touch_controls import TouchControls
 from faith import settings as S
 
@@ -50,8 +56,17 @@ class FakeGame:
 class TestTouchControls(unittest.TestCase):
     def setUp(self):
         self.touch = TouchControls()
+        self.touch.is_apk = True
         self.touch.enabled = True
+        self.touch.visible = True
         self.game = FakeGame()
+
+    def test_desktop_default_disabled(self):
+        touch = TouchControls()
+        # En entorno de pruebas en PC, debe estar desactivado por defecto
+        self.assertFalse(touch.is_apk)
+        self.assertFalse(touch.enabled)
+        self.assertFalse(touch.visible)
 
     def test_joystick_movement(self):
         jx, jy = self.touch.joy_center

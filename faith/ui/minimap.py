@@ -12,9 +12,14 @@ SCALE = 3
 
 class Minimap:
     def __init__(self):
-        self.surf = pygame.Surface((SIZE, SIZE))
-        self.out = pygame.Surface((SIZE * SCALE, SIZE * SCALE))
-        self.view = pygame.Surface((SIZE * SCALE, SIZE * SCALE))
+        try:
+            self.surf = pygame.Surface((SIZE, SIZE)).convert()
+            self.out = pygame.Surface((SIZE * SCALE, SIZE * SCALE)).convert()
+            self.view = pygame.Surface((SIZE * SCALE, SIZE * SCALE)).convert()
+        except Exception:
+            self.surf = pygame.Surface((SIZE, SIZE))
+            self.out = pygame.Surface((SIZE * SCALE, SIZE * SCALE))
+            self.view = pygame.Surface((SIZE * SCALE, SIZE * SCALE))
         self.row = 0
         self.center = (0, 0)
         self.next_center = (0, 0)

@@ -3,10 +3,9 @@ import math
 import random
 import pygame
 from .. import assets, audio, items, settings as S
-from ..inventory import Inventory, ItemStack
+from ..inventory import Inventory
 from ..util import clamp, dist, normalize
 from ..world import terrain as T
-from ..world.structures import PLACE_FROM_ITEM
 from .drops import scatter
 
 TS = S.TILE

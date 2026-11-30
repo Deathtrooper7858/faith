@@ -2,18 +2,21 @@
 import math
 import random
 import sys
+import time
 import pygame
 
-from . import assets, audio, items, save, settings as S
-from .entities import mobs as M
+from . import audio, items, save, settings as S
 from .entities.drops import scatter
 from .entities.player import Player
 from .fx import lighting
 from .inventory import ItemStack
+from .net import config as net_config
+from .net.supabase_client import SupabaseRestClient
+from .net.sync import MultiplayerSession
 from .ui import menus, widgets as W
 from .ui.hud import HUD, hotbar_rect
 from .ui.inventory_ui import InventoryUI
-from .ui.touch_controls import TouchControls, IS_ANDROID
+from .ui.touch_controls import TouchControls
 from .world import terrain as T
 from .world.level import Overworld, Cave
 from .world.objects import roll_loot
@@ -23,12 +26,29 @@ TS = S.TILE
 
 class Game:
     def __init__(self, screen=None, headless=False):
+        if sys.platform.startswith("win"):
+            try:
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FaithOfSurviving.Game.2")
+            except Exception:
+                pass
         pygame.init()
         self.headless = headless
         flags = pygame.SCALED | pygame.RESIZABLE
         self.screen = screen or pygame.display.set_mode((S.SCREEN_W, S.SCREEN_H), flags)
         pygame.display.set_caption(S.TITLE)
-        pygame.mouse.set_visible(False)
+        try:
+            import os
+            icon_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icon.png")
+            if os.path.isfile(icon_path):
+                pygame.display.set_icon(pygame.image.load(icon_path))
+        except Exception:
+            pass
+        self.mouse_visible = False
+        try:
+            pygame.mouse.set_visible(False)
+        except Exception:
+            pass
         self.clock = pygame.time.Clock()
         audio.init()
         items.build_special_icons()
@@ -64,26 +84,187 @@ class Game:
         self.last_day = 1
         self.fps = 60.0
         self.sleeping = 0.0
-        # menús
+        # menús y multijugador
+        self.net_client = SupabaseRestClient()
+        self.profile = net_config.load_player_profile()
+        if self.profile.get("access_token"):
+            self.net_client.access_token = self.profile["access_token"]
+        self.mp_session = None
+        self.mp_menu = None
+        self.auth_menu = None
+        self.chat_ui = menus.ChatOverlay()
+        self._mp_future = None
+        self._mp_action = None
+        self._mp_list_future = None
         self.bg_level = Overworld(20240607)
         self.bg_t = 0.0
         self.title = None
         self._build_menus()
         self.pause_menu = menus.Pause(self.resume, self.save_game, lambda: setattr(self, "show_controls", True),
-                                      audio.toggle_mute, self.to_title, self.toggle_touch, lambda: self.touch.enabled)
+                                      audio.toggle_mute, self.to_title, self.toggle_touch, lambda: self.touch.enabled,
+                                      is_apk=self.touch.is_apk)
 
     def toggle_touch(self):
-        self.touch.enabled = not self.touch.enabled
-        self.touch.visible = self.touch.enabled
+        if self.touch.is_apk:
+            self.touch.enabled = not self.touch.enabled
+            self.touch.visible = self.touch.enabled
 
     # ══ menús / estados ══════════════════════════════════════════════════
     def _build_menus(self):
         self.title = menus.Title(save.exists(), self.new_game, self.continue_game, self.quit,
-                                 lambda: setattr(self, "show_controls", True))
+                                 lambda: setattr(self, "show_controls", True),
+                                 on_multiplayer=self.open_multiplayer)
+
+    def open_multiplayer(self):
+        if not self.profile.get("access_token"):
+            self.state = "auth"
+            self.auth_menu = menus.AuthMenu(
+                self.profile.get("auth_email", ""),
+                self.profile.get("nickname", ""),
+                on_back=self._back_from_mp,
+                on_login=self._auth_login,
+                on_signup=self._auth_signup,
+            )
+            return
+        self.state = "multiplayer"
+        self.mp_menu = menus.MultiplayerMenu(
+            self.profile["nickname"],
+            on_back=self._back_from_mp,
+            on_join_general=self._mp_join_general,
+            on_refresh=self._mp_refresh_rooms,
+            on_join_room=self._mp_join_room,
+            on_join_code=self._mp_join_code,
+            on_create_room=self._mp_create_room,
+            on_nick_change=self._on_nick_change,
+            on_logout=self._auth_logout,
+            email=self.profile.get("auth_email", ""),
+        )
+        if not self.net_client.configured:
+            self.mp_menu.set_status("Supabase no configurado (.env / SUPABASE_URL)", S.C_BAD)
+        else:
+            self._mp_refresh_rooms()
+
+    def _auth_login(self, email, password):
+        if not self.net_client.configured:
+            self.auth_menu.set_status("Falta configuración de Supabase.", S.C_BAD)
+            return
+        if self._mp_future and not self._mp_future.done():
+            return
+        self.auth_menu.busy = True
+        self.auth_menu.set_status("Iniciando sesión...", S.C_GOLD)
+        self._mp_action = "login"
+        self._mp_future = self.net_client.submit(self.net_client.sign_in, email, password)
+
+    def _auth_signup(self, email, password, nickname):
+        if not self.net_client.configured:
+            self.auth_menu.set_status("Falta configuración de Supabase.", S.C_BAD)
+            return
+        if self._mp_future and not self._mp_future.done():
+            return
+        clean_nick = (nickname or self.profile.get("nickname") or "Superviviente").strip()[:18]
+        self._on_nick_change(clean_nick)
+        self.auth_menu.busy = True
+        self.auth_menu.set_status("Creando cuenta...", S.C_GOLD)
+        self._mp_action = "signup"
+        self._mp_future = self.net_client.submit(self.net_client.sign_up, email, password, clean_nick)
+
+    def _auth_logout(self):
+        self.net_client.access_token = None
+        self.profile["access_token"] = ""
+        self.profile["refresh_token"] = ""
+        self.profile["auth_user_id"] = ""
+        net_config.save_player_profile(self.profile["player_id"], self.profile["nickname"], self.profile)
+        self.open_multiplayer()
+
+    def _back_from_mp(self):
+        self._mp_future = None
+        self._mp_action = None
+        self._mp_list_future = None
+        self.state = "title"
+        self._build_menus()
+
+    def _on_nick_change(self, nick):
+        clean = (nick or "Superviviente").strip()[:18] or "Superviviente"
+        self.profile["nickname"] = clean
+        net_config.save_player_profile(self.profile["player_id"], clean, self.profile)
+
+    def _mp_run_task(self, action, status_msg, fn, *args):
+        if not self.net_client.configured:
+            self.mp_menu.set_status("Falta configuración de Supabase.", S.C_BAD)
+            return
+        if self._mp_future and not self._mp_future.done():
+            return
+        self.mp_menu.busy = True
+        self.mp_menu.set_status(status_msg, S.C_GOLD)
+        self._mp_action = action
+        self._mp_future = self.net_client.submit(fn, *args)
+
+    def _mp_refresh_rooms(self):
+        if not self.net_client.configured:
+            self.mp_menu.set_status("Falta configuración de Supabase.", S.C_BAD)
+            return
+        if self._mp_list_future and not self._mp_list_future.done():
+            return
+        self.mp_menu.set_status("Cargando salas...", S.C_GOLD)
+        self._mp_list_future = self.net_client.submit(self.net_client.list_rooms)
+
+    def _mp_join_general(self):
+        self._mp_run_task("join", "Conectando al Servidor General...", self.net_client.get_general_room)
+
+    def _mp_join_room(self, room):
+        self._mp_run_task("join", f"Entrando a {room.get('name', 'sala')}...", lambda: room)
+
+    def _mp_join_code(self, code, password):
+        self._mp_run_task("join", "Buscando sala...", self.net_client.join_room_by_code, code, password)
+
+    def _mp_create_room(self, name, seed_str, password):
+        try:
+            seed = int(seed_str.strip()) if seed_str and seed_str.strip() else random.randrange(1, 10 ** 8)
+        except ValueError:
+            self.mp_menu.set_status("La semilla debe ser un número entero.", S.C_BAD)
+            return
+        self._mp_run_task(
+            "join",
+            "Creando sala en servidor...",
+            self.net_client.create_room,
+            name,
+            seed,
+            20,
+            bool(password.strip()),
+            password.strip(),
+            self.profile["nickname"],
+        )
+
+    def _start_multiplayer_world(self, room):
+        if not room:
+            if self.mp_menu:
+                self.mp_menu.set_status("No se encontró la sala.", S.C_BAD)
+            return
+        self.seed = int(room.get("seed", 202601))
+        self.overworld = Overworld(self.seed)
+        self.caves = {}
+        self.level = self.overworld
+        self.player = Player(self)
+        self.player.teleport(0, 0)
+        self.player.inv.slots[1] = ItemStack("apple", 3)
+        self.elapsed = float(room.get("elapsed", 0.0))
+        self.weather = lighting.Weather(self.seed)
+        self.mp_session = MultiplayerSession(
+            self.net_client, room, self.profile["player_id"], self.profile["nickname"]
+        )
+        self.mp_session.load_initial_state(self)
+        self._after_load()
+        code_txt = f"Código: {room.get('code', '')}"
+        self.hud.show_banner(room.get("name", "Multijugador"), f"En línea · {code_txt}", 4.0)
+        self.grave_msg = ""
 
     def quit(self):
         if self.state in ("play", "paused", "dead") and self.player:
             self.save_game(silent=True)
+        if self.mp_session:
+            self.mp_session.save_and_leave(self)
+            self.mp_session = None
+        self.net_client.close()
         self.running = False
 
     def resume(self):
@@ -91,6 +272,9 @@ class Game:
 
     def to_title(self):
         self.save_game(silent=True)
+        if self.mp_session:
+            self.mp_session.save_and_leave(self)
+            self.mp_session = None
         self.state = "title"
         self._build_menus()
 
@@ -170,6 +354,17 @@ class Game:
 
     def save_game(self, silent=False):
         if not self.player or self.player.dead:
+            return
+        if self.mp_session:
+            try:
+                payload = self.mp_session._serialize_player(self)
+                self.net_client.submit(self.net_client.upsert_player, self.mp_session.room_id, payload)
+                self.net_client.submit(self.net_client.update_room_elapsed, self.mp_session.room_id, self.elapsed)
+                if not silent:
+                    self.notify("Progreso sincronizado en servidor", S.C_GOOD)
+            except Exception as ex:
+                if not silent:
+                    self.notify("Error al sincronizar", S.C_BAD)
             return
         try:
             caves = {}
@@ -299,6 +494,8 @@ class Game:
         def job():
             cave = self.caves.get(door_tile) or self._make_cave(door_tile)
             self.level = cave
+            if self.mp_session:
+                self.mp_session.ensure_level_loaded(cave)
             cave.populate(self.day)
             x, y = cave.spawn_pos
             self.player.teleport(x, y + 10)
@@ -313,6 +510,8 @@ class Game:
         def job():
             door = self.level.door_tile
             self.level = self.overworld
+            if self.mp_session:
+                self.mp_session.ensure_level_loaded(self.overworld)
             self.player.teleport((door[0] + 0.5) * TS, (door[1] + 1) * TS + 30)
             self.level.ensure(self.player.x, self.player.y, 2, budget=25)
             self.cam = [self.player.x - S.SCREEN_W / 2, self.player.y - 24 - S.SCREEN_H / 2]
@@ -447,6 +646,12 @@ class Game:
             audio.toggle_mute()
         if self.state == "title":
             self.title.event(e)
+        elif self.state == "auth":
+            if self.auth_menu:
+                self.auth_menu.event(e)
+        elif self.state == "multiplayer":
+            if self.mp_menu:
+                self.mp_menu.event(e)
         elif self.state == "paused":
             if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
                 self.state = "play"
@@ -463,17 +668,48 @@ class Game:
         p = self.player
         if self.fade_job:
             return
+
+        # 1. Ignorar eventos de ratón sintéticos si los controles táctiles están activos
+        if getattr(e, "touch", False) or (self.touch.enabled and hasattr(self.touch, "last_finger_time") and (time.time() - self.touch.last_finger_time < 0.35)):
+            if e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+                return
+
+        # 2. Selección en la barra de acceso rápido (Hotbar) con prioridad absoluta
+        hotbar_pos = None
+        if self.touch.enabled and hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            hotbar_pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            hotbar_pos = e.pos
+
+        if hotbar_pos and not self.inv_ui.open:
+            for i in range(S.HOTBAR_SLOTS):
+                if hotbar_rect(i).inflate(14, 20).collidepoint(hotbar_pos):
+                    p.inv.select(i)
+                    self._click_consumed = True
+                    audio.play("click", 0.3)
+                    return
+
+        # 3. Interfaz de inventario o chat si están abiertas
+        if self.mp_session and self.chat_ui.open:
+            self.chat_ui.handle_event(e, self.mp_session)
+            return
         if self.inv_ui.open:
             self.inv_ui.handle_event(e, self)
             return
+
+        # 4. Controles táctiles en pantalla (joystick, atacar, esquiva, comer, mochila, pausa)
         if self.touch.handle_event(e, self):
             return
+
+        # 5. Teclado y controles de escritorio
         if e.type == pygame.KEYDOWN:
             k = e.key
             if k == pygame.K_ESCAPE:
                 self.state = "paused"
             elif k in (pygame.K_i, pygame.K_TAB):
                 self.inv_ui.show(self)
+            elif k == pygame.K_t and self.mp_session:
+                self.chat_ui.toggle_or_prompt(self.mp_session)
             elif k == pygame.K_e:
                 self.interact()
             elif k == pygame.K_f:
@@ -486,30 +722,27 @@ class Game:
                 self.debug = not self.debug
             elif pygame.K_1 <= k <= pygame.K_8:
                 p.inv.select(k - pygame.K_1)
+            elif hasattr(pygame, "K_KP1") and pygame.K_KP1 <= k <= pygame.K_KP8:
+                p.inv.select(k - pygame.K_KP1)
+            elif k == pygame.K_r:
+                p.inv.sort_bag()
+                audio.play("click", 0.45)
         elif e.type == pygame.MOUSEWHEEL:
             p.inv.scroll(-1 if e.y > 0 else 1)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-            for i in range(S.HOTBAR_SLOTS):
-                if hotbar_rect(i).collidepoint(e.pos):
-                    p.inv.select(i)
-                    self._click_consumed = True
-                    audio.play("click", 0.3)
-                    return
-            if self.touch.enabled and not hasattr(pygame, "FINGERDOWN"):
-                if not self.touch.is_touch_in_controls(e.pos):
-                    wx, wy = e.pos[0] + self.cam[0], e.pos[1] + self.cam[1]
-                    p.use(self.level, wx, wy)
-        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            fpos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
-            for i in range(S.HOTBAR_SLOTS):
-                if hotbar_rect(i).collidepoint(fpos):
-                    p.inv.select(i)
-                    self._click_consumed = True
-                    audio.play("click", 0.3)
-                    return
-            if self.touch.enabled and not self.touch.is_touch_in_controls(fpos):
-                wx, wy = fpos[0] + self.cam[0], fpos[1] + self.cam[1]
+            # En PC sin controles táctiles, clic izquierdo usa/ataca
+            if not self.touch.enabled:
+                wx, wy = e.pos[0] + self.cam[0], e.pos[1] + self.cam[1]
                 p.use(self.level, wx, wy)
+        elif self.touch.enabled and hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            # En móvil, tocar el terreno sólo coloca objetos (antorchas, muros, semillas)
+            # NUNCA ataca ni da puñetazos al aire (el combate es con el botón dedicado ATACAR)
+            h = p.inv.held()
+            if h and h.d.kind == "placeable":
+                fpos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+                if not self.touch.is_touch_in_controls(fpos):
+                    wx, wy = fpos[0] + self.cam[0], fpos[1] + self.cam[1]
+                    p.use(self.level, wx, wy)
 
     def _drop_held(self):
         p = self.player
@@ -528,6 +761,74 @@ class Game:
             self.bg_level.ensure(self.bg_t * 40, 0, 2, budget=4)
             self.title.update(dt)
             return
+        if self.state == "auth":
+            self.bg_t += dt
+            self.bg_level.t += dt
+            self.bg_level.ensure(self.bg_t * 40, 0, 2, budget=4)
+            if self.auth_menu:
+                self.auth_menu.update(dt)
+            if self._mp_future and self._mp_future.done():
+                fut = self._mp_future
+                act = self._mp_action
+                self._mp_future = None
+                self._mp_action = None
+                if self.auth_menu:
+                    self.auth_menu.busy = False
+                try:
+                    res = fut.result()
+                    if res and res.get("access_token"):
+                        user = res.get("user") or {}
+                        meta = user.get("user_metadata") or {}
+                        nick = meta.get("nickname") or self.profile["nickname"]
+                        self.profile["auth_email"] = user.get("email") or self.auth_menu.email_box.text.strip().lower()
+                        self.profile["auth_user_id"] = user.get("id") or ""
+                        self.profile["access_token"] = res["access_token"]
+                        self.profile["refresh_token"] = res.get("refresh_token") or ""
+                        self.profile["nickname"] = nick
+                        net_config.save_player_profile(self.profile["player_id"], nick, self.profile)
+                        self.open_multiplayer()
+                    elif act == "signup":
+                        self.auth_menu.set_status("Cuenta creada. Revisa tu correo para confirmarla e inicia sesión.", S.C_GOOD)
+                except Exception as ex:
+                    if self.auth_menu:
+                        self.auth_menu.set_status(str(ex), S.C_BAD)
+            return
+        if self.state == "multiplayer":
+            self.bg_t += dt
+            self.bg_level.t += dt
+            self.bg_level.ensure(self.bg_t * 40, 0, 2, budget=4)
+            if self.mp_menu:
+                self.mp_menu.update(dt)
+            if self._mp_list_future and self._mp_list_future.done():
+                lf = self._mp_list_future
+                self._mp_list_future = None
+                try:
+                    res = lf.result()
+                    if self.mp_menu:
+                        self.mp_menu.set_rooms(res)
+                        if not self.mp_menu.busy:
+                            self.mp_menu.set_status("Conectado a Supabase · Salas actualizadas.", S.C_GOOD)
+                except Exception as ex:
+                    if self.mp_menu and not self.mp_menu.busy:
+                        self.mp_menu.set_status(str(ex), S.C_BAD)
+            if self._mp_future and self._mp_future.done():
+                fut = self._mp_future
+                act = self._mp_action
+                self._mp_future = None
+                self._mp_action = None
+                if self.mp_menu:
+                    self.mp_menu.busy = False
+                try:
+                    res = fut.result()
+                    if act == "list" and self.mp_menu:
+                        self.mp_menu.set_rooms(res)
+                        self.mp_menu.set_status("Salas actualizadas.", S.C_GOOD)
+                    elif act == "join":
+                        self._start_multiplayer_world(res)
+                except Exception as ex:
+                    if self.mp_menu:
+                        self.mp_menu.set_status(str(ex), S.C_BAD)
+            return
         if self.state == "paused":
             self.pause_menu.update(dt)
             return
@@ -544,7 +845,7 @@ class Game:
         self.touch.update(dt, self)
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
-        if not self.inv_ui.open and not self.fade_job:
+        if not self.inv_ui.open and not self.chat_ui.open and not self.fade_job:
             if keys[pygame.K_a] or keys[pygame.K_LEFT]: mv[0] -= 1
             if keys[pygame.K_d] or keys[pygame.K_RIGHT]: mv[0] += 1
             if keys[pygame.K_w] or keys[pygame.K_UP]: mv[1] -= 1
@@ -570,6 +871,8 @@ class Game:
         self.weather.update(dt, self.level.outdoors, snow)
         dark = self.level_darkness()
         self.level.update(dt, p, dark, self.day)
+        if self.mp_session:
+            self.mp_session.update(dt, self)
         self.hud.update(dt, p)
         self.hud.minimap.update(self.level, int(p.x // TS), int(p.y // TS), dt)
         self.compute_focus()
@@ -611,10 +914,22 @@ class Game:
         self.cam[1] += (ty - self.cam[1]) * k
 
     # ══ dibujo ═══════════════════════════════════════════════════════════
+    def set_mouse_visible(self, visible):
+        if getattr(self, "mouse_visible", None) != visible:
+            self.mouse_visible = visible
+            try:
+                pygame.mouse.set_visible(visible)
+            except Exception:
+                pass
+
     def draw(self):
         scr = self.screen
         if self.state == "title":
             self._draw_title(scr)
+        elif self.state == "auth":
+            self._draw_auth(scr)
+        elif self.state == "multiplayer":
+            self._draw_multiplayer(scr)
         else:
             self._draw_world(scr)
             if self.state == "dead":
@@ -627,8 +942,16 @@ class Game:
             self._fade_surface.fill((0, 0, 0))
             self._fade_surface.set_alpha(int(255 * self.fade))
             scr.blit(self._fade_surface, (0, 0))
-        if self.debug and self.state != "title":
+        if self.debug and self.state not in ("title", "auth", "multiplayer"):
             self._draw_debug(scr)
+        # Gestión y dibujado de cursor en PC
+        if not self.touch.enabled:
+            in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.inv_ui.open or (self.player and self.player.dead))
+            if in_menu:
+                self.set_mouse_visible(True)
+            else:
+                self.set_mouse_visible(False)
+                self.hud.draw_cursor(scr, self._cursor_active())
 
     def _draw_title(self, scr):
         lv = self.bg_level
@@ -638,6 +961,24 @@ class Game:
         self.lighting.render(scr, cx, cy, col, dk, [])
         self.title.draw(scr)
 
+    def _draw_auth(self, scr):
+        lv = self.bg_level
+        cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
+        lv.draw(scr, cx, cy)
+        col, dk = lighting.ambient(0.33)
+        self.lighting.render(scr, cx, cy, col, dk, [])
+        if self.auth_menu:
+            self.auth_menu.draw(scr)
+
+    def _draw_multiplayer(self, scr):
+        lv = self.bg_level
+        cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
+        lv.draw(scr, cx, cy)
+        col, dk = lighting.ambient(0.33)
+        self.lighting.render(scr, cx, cy, col, dk, [])
+        if self.mp_menu:
+            self.mp_menu.draw(scr)
+
     def _draw_world(self, scr):
         p = self.player
         sh = self.shake_amt
@@ -645,7 +986,8 @@ class Game:
         oy = random.uniform(-sh, sh) if sh > 0.2 else 0
         cx, cy = int(self.cam[0] + ox), int(self.cam[1] + oy)
         lv = self.level
-        lv.draw(scr, cx, cy, [p])
+        draw_entities = [p] + (self.mp_session.active_remotes(lv) if self.mp_session else [])
+        lv.draw(scr, cx, cy, draw_entities)
         # iluminación
         if lv.is_cave:
             amb, dark = S.CAVE_AMBIENT, S.CAVE_DARK
@@ -670,13 +1012,18 @@ class Game:
             self._flash_surface.fill((*self.flash_col, int(self.flash_a)))
             scr.blit(self._flash_surface, (0, 0))
         if self.state != "dead":
+            self._draw_target_marker(scr, cx, cy)
             self.hud.draw(scr, self)
+            if self.mp_session:
+                rname = self.mp_session.room.get("name", "Sala")
+                rcode = self.mp_session.room.get("code", "")
+                badge = f"{rname} [{rcode}] · {self.mp_session.status_text}"
+                W.text(scr, badge, (S.SCREEN_W // 2, 10), 20, (170, 230, 255), "midtop")
+                self.chat_ui.draw(scr, self.mp_session.chat_messages, is_apk=self.touch.is_apk)
             if self.inv_ui.open:
                 self.inv_ui.draw(scr, self, 1 / 60.0)
-            self._draw_target_marker(scr, cx, cy)
-            if not self.touch.enabled:
-                self.hud.draw_cursor(scr, self._cursor_active())
-            self.touch.draw(scr, self)
+            if self.touch.is_apk and self.touch.enabled:
+                self.touch.draw(scr, self)
         else:
             pass
 

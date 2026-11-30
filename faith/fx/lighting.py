@@ -1,9 +1,11 @@
 """Ciclo día/noche, iluminación dinámica (a baja resolución) y clima."""
 import math
+import os
 import random
+import sys
 import pygame
 from .. import settings as S
-from ..util import lerp, clamp
+from ..util import lerp
 
 SCALE = 4   # la capa de luz se calcula a 1/4 de resolución y se amplía suavemente
 
@@ -50,24 +52,54 @@ def _glow(radius, color, intensity):
         s = pygame.Surface((r * 2, r * 2))
         s.fill((0, 0, 0))
         k_int = (int(intensity) // 8 * 8) / 255.0
-        steps = max(8, min(40, r))
+        steps = max(12, min(48, r))
         for i in range(steps):
             k = i / steps                       # 0 = borde, 1 = centro
-            f = (k ** 1.15) * k_int
+            f = (k ** 1.3) * k_int
             c = (int(color[0] * f), int(color[1] * f), int(color[2] * f))
             pygame.draw.circle(s, c, (r, r), max(1, int(r * (1 - k * 0.97))))
+        try:
+            if pygame.display.get_surface():
+                s = s.convert()
+        except Exception:
+            pass
         _glow_cache[key] = s
     return s
 
 
 class Lighting:
     def __init__(self):
-        self.layer = pygame.Surface((S.SCREEN_W // SCALE + 2, S.SCREEN_H // SCALE + 2))
-        self.scaled_layer = pygame.Surface((S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
+        try:
+            self.layer = pygame.Surface((S.SCREEN_W // SCALE + 2, S.SCREEN_H // SCALE + 2)).convert()
+            self.scaled_layer = pygame.Surface((S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2)).convert()
+        except Exception:
+            self.layer = pygame.Surface((S.SCREEN_W // SCALE + 2, S.SCREEN_H // SCALE + 2))
+            self.scaled_layer = pygame.Surface((S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
+        self._vignette = self._build_vignette()
+
+    def _build_vignette(self):
+        """Viñeta atmosférica suave cacheada una sola vez para PC y móvil."""
+        vw, vh = S.SCREEN_W // 4, S.SCREEN_H // 4
+        v = pygame.Surface((vw, vh), pygame.SRCALPHA)
+        cx, cy = vw / 2.0, vh / 2.0
+        max_d = math.hypot(cx, cy)
+        for i in range(6, 0, -1):
+            frac = i / 6.0
+            alpha = int(48 * (frac ** 1.8))
+            pygame.draw.ellipse(
+                v,
+                (4, 6, 14, alpha),
+                (int(cx * (1 - frac * 1.15)), int(cy * (1 - frac * 1.15)), int(vw * frac * 1.15), int(vh * frac * 1.15)),
+                max(2, int(vw * 0.08)),
+            )
+        try:
+            return pygame.transform.smoothscale(v, (S.SCREEN_W, S.SCREEN_H))
+        except Exception:
+            return pygame.transform.scale(v, (S.SCREEN_W, S.SCREEN_H))
 
     def render(self, screen, cx, cy, amb, darkness, lights):
         """amb: color multiplicador ambiente. lights: [(x, y, radio, intensidad 0..255, (r,g,b))]"""
-        if min(amb) >= 252:
+        if min(amb) >= 252 and not lights:
             return                                           # pleno día: nada que hacer
         lay = self.layer
         lay.fill(amb)
@@ -79,11 +111,14 @@ class Lighting:
                 continue
             g = _glow(rr, col, inten)
             lay.blit(g, (int(sx - rr), int(sy - rr)), special_flags=pygame.BLEND_RGB_ADD)
+
         try:
             big = pygame.transform.smoothscale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2), self.scaled_layer)
-        except TypeError:
-            big = pygame.transform.smoothscale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
+        except (TypeError, pygame.error):
+            big = pygame.transform.scale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
         screen.blit(big, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        if darkness > 45 and self._vignette:
+            screen.blit(self._vignette, (0, 0))
 
 
 class Weather:

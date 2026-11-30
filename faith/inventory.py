@@ -247,6 +247,28 @@ def quick_move(src, idx, dst_lists):
                 return
 
 
+def quick_move_range(slots, idx, dst_range):
+    """Shift+clic: mueve una pila de slots[idx] a las posiciones dst_range dentro de la misma lista `slots`."""
+    st = slots[idx]
+    if not st:
+        return
+    if st.max > 1:
+        for j in dst_range:
+            d = slots[j]
+            if d and d.id == st.id and (d.dur is None or d.dur == st.dur) and d.count < d.max:
+                m = min(d.max - d.count, st.count)
+                d.count += m
+                st.count -= m
+                if st.count <= 0:
+                    slots[idx] = None
+                    return
+    for j in dst_range:
+        if slots[j] is None:
+            slots[j] = st
+            slots[idx] = None
+            return
+
+
 def compact_and_sort(slots):
     """Fusiona pilas incompletas y ordena por categoría/nombre manteniendo ranuras vacías al final."""
     # 1. Fusionar pilas del mismo id que no estén llenas

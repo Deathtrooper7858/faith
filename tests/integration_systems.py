@@ -1,4 +1,4 @@
-import os, sys, math, random, json
+import os, sys, math
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # estas pruebas usan los ayudantes sim_* del shim (siempre headless)
 sys.path.insert(0, os.path.join(ROOT, "tests", "pygame_shim"))
@@ -6,8 +6,7 @@ sys.path.insert(0, ROOT)
 os.environ["FAITH_SAVE_DIR"] = "/tmp/faith_save2"
 import pygame
 from faith.game import Game
-from faith import settings as S, items, crafting, save
-from faith.world import terrain as T
+from faith import items, crafting, save
 from faith.entities import mobs as M
 from faith.inventory import ItemStack
 save.delete()

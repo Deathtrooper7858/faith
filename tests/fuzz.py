@@ -1,12 +1,10 @@
 """Prueba aleatoria: miles de fotogramas con teclas, clics y menús al azar (busca excepciones)."""
-import os, sys, random, math, traceback
+import os, sys, random, traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests", "pygame_shim")); sys.path.insert(0, ROOT)
 os.environ["FAITH_SAVE_DIR"] = "/tmp/faith_fuzz"
 import pygame
 from faith.game import Game
-from faith import settings as S, items
-from faith.world import terrain as T
 
 seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 frames_n = int(sys.argv[2]) if len(sys.argv) > 2 else 2500
@@ -23,8 +21,7 @@ for it in ("iron-sword", "iron-pickaxe", "iron-axe", "stone-shovel", "bow", "arr
            "chest", "bed", "door", "wood-wall", "fence", "bottle", "bwater", "cooked-meat", "shield", "iron-helmet"):
     g.player.inv.add(it, 5)
 if os.environ.get("FUZZ_CAVE"):                      # empezar dentro de una cueva y sin teletransportes
-    from faith.world.level import Cave
-    g.enter_cave((5, 5)); 
+    g.enter_cave((5, 5))
     for _ in range(40): g.update(1 / 60)
 errors = 0
 for f in range(frames_n):

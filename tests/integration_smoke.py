@@ -6,7 +6,6 @@ sys.path.insert(0, ROOT)
 os.environ["FAITH_SAVE_DIR"] = "/tmp/faith_save"
 import pygame
 from faith.game import Game
-from faith import settings as S
 
 g = Game()
 def frames(n, dt=1/60):

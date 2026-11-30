@@ -14,6 +14,16 @@ _water_frames = {}
 _lava_frames = {}
 
 
+def _make_surf(w, h):
+    s = pygame.Surface((w, h))
+    try:
+        if pygame.display.get_surface():
+            return s.convert()
+    except Exception:
+        pass
+    return s
+
+
 def _speckle(surf, rng, colors, n, size=(1, 3)):
     w, h = surf.get_size()
     for _ in range(n):
@@ -23,7 +33,7 @@ def _speckle(surf, rng, colors, n, size=(1, 3)):
 
 
 def _grass_tile(rng, shade=0):
-    s = pygame.Surface((TS, TS))
+    s = _make_surf(TS, TS)
     base = (62 + shade, 137 + shade, 72 + shade)
     s.fill(base)
     _speckle(s, rng, [(54, 124, 64), (50, 116, 60), (58, 130, 68)], 34, (2, 4))
@@ -45,7 +55,7 @@ def _flowers(s, rng):
 
 
 def _sand_tile(rng):
-    s = pygame.Surface((TS, TS))
+    s = _make_surf(TS, TS)
     s.fill((222, 198, 140))
     _speckle(s, rng, [(210, 184, 126), (200, 174, 118), (214, 190, 132)], 30, (2, 4))
     _speckle(s, rng, [(236, 216, 164), (240, 222, 172)], 22, (1, 3))
@@ -53,7 +63,7 @@ def _sand_tile(rng):
 
 
 def _snow_tile(rng):
-    s = pygame.Surface((TS, TS))
+    s = _make_surf(TS, TS)
     s.fill((232, 240, 248))
     _speckle(s, rng, [(214, 226, 240), (206, 220, 238)], 26, (2, 5))
     _speckle(s, rng, [(250, 252, 255), (255, 255, 255)], 20, (1, 3))
@@ -69,7 +79,7 @@ def _rock_tile(rng):
 
 
 def _cave_floor(rng):
-    s = pygame.Surface((TS, TS))
+    s = _make_surf(TS, TS)
     s.fill((58, 52, 60))
     _speckle(s, rng, [(50, 45, 52), (64, 58, 68), (46, 41, 48)], 40, (2, 5))
     _speckle(s, rng, [(78, 70, 82)], 12, (1, 2))
@@ -97,10 +107,9 @@ def water_frame(frame, mask, deep):
     key = (frame, mask, deep)
     s = _water_frames.get(key)
     if s is None:
-        s = pygame.Surface((TS, TS))
+        s = _make_surf(TS, TS)
         base = (36, 100, 190) if deep else (62, 144, 218)
         s.fill(base)
-        rng = random.Random(frame * 7 + (3 if deep else 0))
         light = (92, 170, 238) if not deep else (58, 122, 206)
         dark = (26, 82, 168) if deep else (48, 118, 200)
         for i in range(7):
@@ -141,7 +150,7 @@ _LAND = (T.GRASS, T.SAND, T.SNOW, T.CAVE_FLOOR)
 def bake_chunk(level, cx, cy):
     """Devuelve la superficie de suelo estática del chunk y la lista de tiles animados."""
     n = S.CHUNK_TILES
-    surf = pygame.Surface((S.CHUNK_PX, S.CHUNK_PX))
+    surf = _make_surf(S.CHUNK_PX, S.CHUNK_PX)
     animated = []   # (tipo, px, py, mask)
     t0x, t0y = cx * n, cy * n
     tile = level.tile

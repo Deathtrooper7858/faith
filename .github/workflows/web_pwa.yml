@@ -31,6 +31,7 @@ jobs:
       - name: Build Web Game
         run: |
           pygbag --build main.py
+          python tools/patch_web.py
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
