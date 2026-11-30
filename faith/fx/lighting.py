@@ -7,7 +7,13 @@ import pygame
 from .. import settings as S
 from ..util import lerp
 
-SCALE = 4   # la capa de luz se calcula a 1/4 de resolución y se amplía suavemente
+_IS_FAST = (
+    sys.platform in ("android", "emscripten")
+    or "pygbag" in sys.modules
+    or "ANDROID_ARGUMENT" in os.environ
+    or hasattr(sys, "getandroidapilevel")
+)
+SCALE = 6 if _IS_FAST else 4   # 1/6 en móvil/Web para 60+ FPS, 1/4 en escritorio
 
 # (hora 0..1, multiplicador de color de la luz ambiente, oscuridad 0..255 para la lógica del juego)
 _KEYS = [

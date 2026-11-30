@@ -26,6 +26,8 @@ def patch_web(web_dir="build/web"):
     # 0. Fix broken Pygbag 0.9.3 CDN URL (browserfs.min.js 404 & localhost:8000 fallback) -> use archives/0.9/
     content = content.replace("https://pygame-web.github.io/cdn/0.9.3//", "https://pygame-web.github.io/archives/0.9/")
     content = content.replace("https://pygame-web.github.io/cdn/0.9.3/", "https://pygame-web.github.io/archives/0.9/")
+    content = content.replace('href="favicon.png"', 'href="/assets/icon.png?v=3"')
+    content = re.sub(r"<title>.*?</title>", "<title>Faith of Surviving</title>", content, flags=re.DOTALL)
 
     # 1. Patch config block
     content = re.sub(r'xtermjs\s*:\s*["\']1["\']', 'xtermjs : "0"', content)

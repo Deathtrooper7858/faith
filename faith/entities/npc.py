@@ -194,16 +194,22 @@ def _find_dry_center(overworld, ox, oy):
 
 def _clear_area(overworld, cx_tile, cy_tile, rx, ry):
     """Elimina árboles, rocas y objetos naturales del área para evitar colisiones."""
-    overworld.ensure((cx_tile + 0.5) * TS, (cy_tile + 0.5) * TS, 1, budget=25)
-    bad = set()
-    for dy in range(-ry - 1, ry + 2):
-        for dx in range(-rx - 1, rx + 2):
-            uid = (cx_tile + dx, cy_tile + dy)
-            bad.add(uid)
-            overworld.removed.add(uid)
+    x0 = (cx_tile - rx - 1) * TS
+    y0 = (cy_tile - ry - 1) * TS
+    x1 = (cx_tile + rx + 2) * TS
+    y1 = (cy_tile + ry + 2) * TS
+    if hasattr(overworld, "no_spawn_rects"):
+        overworld.no_spawn_rects.append((x0, y0, x1, y1))
+    overworld.ensure((cx_tile + 0.5) * TS, (cy_tile + 0.5) * TS, 2, budget=25)
     for ch in overworld.chunks.values():
         if ch.objects:
-            ch.objects = [o for o in ch.objects if o.uid not in bad]
+            kept = []
+            for o in ch.objects:
+                if x0 <= o.x <= x1 and y0 <= o.y <= y1:
+                    overworld.removed.add(o.uid)
+                else:
+                    kept.append(o)
+            ch.objects = kept
 
 
 def build_world_settlements(overworld):

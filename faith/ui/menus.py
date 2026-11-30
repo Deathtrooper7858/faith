@@ -194,17 +194,6 @@ class _InputBox:
 
     def click(self, pos):
         self.focused = self.rect.collidepoint(pos)
-        if self.focused:
-            import sys
-            if sys.platform == "emscripten":
-                try:
-                    import platform
-                    lbl = (self.placeholder or "Ingresa texto:").encode("ascii", "ignore").decode("ascii") or "Texto:"
-                    val = platform.window.prompt(lbl, self.text)
-                    if val is not None:
-                        self.text = str(val)[:self.max_len]
-                except Exception:
-                    pass
         return self.focused
 
     def key_event(self, e):
@@ -492,16 +481,6 @@ class ChatOverlay:
         self.text = ""
 
     def toggle_or_prompt(self, mp_session):
-        import sys
-        if sys.platform == "emscripten":
-            try:
-                import platform
-                val = platform.window.prompt("Mensaje de chat:", "")
-                if val and val.strip():
-                    mp_session.send_chat(val.strip())
-            except Exception:
-                pass
-            return
         self.open = not self.open
         if not self.open:
             self.text = ""

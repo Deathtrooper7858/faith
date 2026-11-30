@@ -97,6 +97,7 @@ class Game:
         self.was_night = False
         self.last_day = 1
         self.fps = 60.0
+        self._frame_i = 0
         self.sleeping = 0.0
         # menús y multijugador
         self.net_client = SupabaseRestClient()
@@ -965,7 +966,9 @@ class Game:
             self.mp_session.update(dt, self)
         self.hud.update(dt, p)
         self.hud.minimap.update(self.level, int(p.x // TS), int(p.y // TS), dt)
-        self.compute_focus()
+        if self._frame_i % 2 == 0:
+            self.compute_focus()
+        self._frame_i = getattr(self, "_frame_i", 0) + 1
         self._update_camera(dt)
         self._fx_decay(dt)
         self._events(dark)

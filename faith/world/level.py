@@ -16,7 +16,7 @@ TS = S.TILE
 CN = S.CHUNK_TILES
 CPX = S.CHUNK_PX
 PLACEABLE_GROUND = (T.GRASS, T.SAND, T.SNOW, T.CAVE_FLOOR)
-MAX_BAKED = 14
+MAX_BAKED = 32
 
 
 class Chunk:
@@ -39,6 +39,7 @@ class Level:
         self.chunks = {}
         self.structs = {}
         self.removed = set()
+        self.no_spawn_rects = []
         self.mobs = []
         self.projectiles = []
         self.fx = ParticleSystem()
@@ -60,10 +61,19 @@ class Level:
         raise NotImplementedError
 
     # ── chunks ────────────────────────────────────────────────────────────
+    def _in_no_spawn(self, x, y):
+        for x0, y0, x1, y1 in self.no_spawn_rects:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return True
+        return False
+
     def get_chunk(self, cx, cy):
         ch = self.chunks.get((cx, cy))
         if ch is None:
-            objs = [o for o in self.make_objects(cx, cy) if o.uid not in self.removed]
+            objs = [
+                o for o in self.make_objects(cx, cy)
+                if o.uid not in self.removed and not self._in_no_spawn(o.x, o.y)
+            ]
             ch = Chunk(cx, cy, objs)
             self.chunks[(cx, cy)] = ch
         return ch
