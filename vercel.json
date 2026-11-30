@@ -1,9 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/play", "destination": "/play/", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/", "destination": "/web/index.html" },
-    { "source": "/play", "destination": "/web/play/index.html" },
     { "source": "/play/", "destination": "/web/play/index.html" },
-    { "source": "/play/(.*)", "destination": "/web/play/$1" }
+    { "source": "/play/(.*)", "destination": "/web/play/$1" },
+    { "source": "/faith-of-surviving.apk", "destination": "/web/play/faith-of-surviving.apk" },
+    { "source": "/faith.apk", "destination": "/web/play/faith.apk" }
   ]
 }

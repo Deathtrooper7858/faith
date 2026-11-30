@@ -109,6 +109,13 @@ def patch_web(web_dir="build/web"):
     with open(index_file, "w", encoding="utf-8") as f:
         f.write(content)
 
+    # 4b. Replace default Pygbag favicon.png with the official game icon (assets/icon.png)
+    icon_src = Path(__file__).resolve().parent.parent / "assets" / "icon.png"
+    favicon_dst = web_path / "favicon.png"
+    if icon_src.exists():
+        shutil.copy2(icon_src, favicon_dst)
+        print(f"Updated {favicon_dst} with official game icon")
+
     print(f"Successfully patched {index_file}")
 
     # 5. Ensure both faith.apk and faith-of-surviving.apk exist and are identical

@@ -48,7 +48,7 @@ class Game:
                 pass
         pygame.init()
         self.headless = headless
-        flags = pygame.SCALED | pygame.RESIZABLE
+        flags = 0 if sys.platform == "emscripten" else (pygame.SCALED | pygame.RESIZABLE)
         self.screen = screen or pygame.display.set_mode((S.SCREEN_W, S.SCREEN_H), flags)
         pygame.display.set_caption(S.TITLE)
         try:

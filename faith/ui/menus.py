@@ -527,20 +527,21 @@ class ChatOverlay:
         return True
 
     def draw(self, surf, messages, is_apk=False):
-        msgs = (messages or [])[-6:]
-        x = 18
-        base_y = 140 if is_apk else (S.SCREEN_H - 130)
+        msgs = (messages or [])[-(3 if is_apk else 6):]
+        x = 220 if is_apk else 18
+        w_box = 350 if is_apk else 420
+        base_y = 44 if is_apk else (S.SCREEN_H - 130)
         if msgs or self.open:
-            h = max(32, len(msgs) * 22 + 12)
+            h = max(28, len(msgs) * 20 + 10)
             y = base_y if is_apk else (base_y - h)
-            W.panel(surf, (x, y, 420, h), 145, 8, (70, 78, 108), (12, 14, 24), shadow=False)
+            W.panel(surf, (x, y, w_box, h), 105 if is_apk else 145, 8, (70, 78, 108), (12, 14, 24), shadow=False)
             for i, m in enumerate(msgs):
                 nick = m.get("nickname", "Jugador")
                 txt = m.get("message", "")
-                W.text(surf, f"{nick}: {txt}"[:56], (x + 10, y + 6 + i * 22), 18, S.C_TEXT)
+                W.text(surf, f"{nick}: {txt}"[:(44 if is_apk else 56)], (x + 8, y + 5 + i * 20), 16 if is_apk else 18, S.C_TEXT)
         if self.open:
-            iy = (base_y + max(32, len(msgs) * 22 + 12) + 6) if is_apk else (base_y + 4)
-            W.panel(surf, (x, iy, 420, 32), 220, 8, S.C_GOLD, (18, 22, 34), shadow=False)
+            iy = (base_y + max(28, len(msgs) * 20 + 10) + 6) if is_apk else (base_y + 4)
+            W.panel(surf, (x, iy, w_box, 32), 220, 8, S.C_GOLD, (18, 22, 34), shadow=False)
             shown = self.text + "|"
             W.text(surf, f"Chat: {shown}", (x + 10, iy + 7), 19, S.C_GOLD)
         elif not is_apk:

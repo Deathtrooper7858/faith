@@ -52,10 +52,10 @@ class TouchControls:
         self.enabled = self.is_apk
         self.visible = self.is_apk
         
-        # Joystick analógico virtual
-        self.joy_center = (140, S.SCREEN_H - 140)
-        self.joy_radius = 76
-        self.knob_radius = 34
+        # Joystick analógico virtual (compacto y translúcido para no tapar el juego)
+        self.joy_center = (118, S.SCREEN_H - 118)
+        self.joy_radius = 68
+        self.knob_radius = 28
         self.knob_pos = list(self.joy_center)
         self.joy_finger = None
         self.move_vector = [0.0, 0.0]
@@ -64,15 +64,16 @@ class TouchControls:
         # Dedos activos: finger_id -> {"btn": str or None, "pos": (x, y)}
         self.touches = {}
 
-        # Botones de acción (centro_x, centro_y, radio, id, label)
+        # Botones de acción ubicados en los bordes para dejar el centro despejado
         self.buttons = [
-            {"id": "attack", "pos": (S.SCREEN_W - 120, S.SCREEN_H - 120), "r": 50, "label": "ATACAR", "color": (210, 80, 80)},
-            {"id": "interact", "pos": (S.SCREEN_W - 225, S.SCREEN_H - 120), "r": 40, "label": "USAR [E]", "color": (90, 160, 230)},
-            {"id": "dash", "pos": (S.SCREEN_W - 105, S.SCREEN_H - 240), "r": 38, "label": "ESQUIVA", "color": (220, 180, 70)},
-            {"id": "eat", "pos": (S.SCREEN_W - 215, S.SCREEN_H - 225), "r": 34, "label": "COMER", "color": (100, 190, 120)},
-            {"id": "inv", "pos": (S.SCREEN_W - 75, 330), "r": 38, "label": "MOCHILA", "color": (160, 130, 200)},
-            {"id": "pause", "pos": (236, 46), "r": 26, "label": "PAUSA", "color": (130, 140, 160)},
-            {"id": "chat", "pos": (306, 46), "r": 26, "label": "CHAT", "color": (90, 185, 225)},
+            {"id": "attack", "pos": (S.SCREEN_W - 96, S.SCREEN_H - 104), "r": 44, "label": "ATACAR", "color": (210, 80, 80)},
+            {"id": "interact", "pos": (S.SCREEN_W - 196, S.SCREEN_H - 104), "r": 35, "label": "USAR", "color": (90, 160, 230)},
+            {"id": "dash", "pos": (S.SCREEN_W - 92, S.SCREEN_H - 208), "r": 33, "label": "ESQUIVA", "color": (220, 180, 70)},
+            {"id": "eat", "pos": (S.SCREEN_W - 192, S.SCREEN_H - 196), "r": 29, "label": "COMER", "color": (100, 190, 120)},
+            {"id": "inv", "pos": (S.SCREEN_W - 56, 260), "r": 32, "label": "MOCHILA", "color": (160, 130, 200)},
+            {"id": "quests", "pos": (S.SCREEN_W - 56, 336), "r": 28, "label": "MISIONES", "color": (230, 185, 90)},
+            {"id": "pause", "pos": (S.SCREEN_W - 44, 42), "r": 22, "label": "||", "color": (130, 140, 160)},
+            {"id": "chat", "pos": (S.SCREEN_W - 100, 42), "r": 22, "label": "CHAT", "color": (90, 185, 225)},
         ]
         
         # Botones presionados actualmente
@@ -91,8 +92,8 @@ class TouchControls:
         d = self.joy_radius * 2 + 10
         self._base_surf = pygame.Surface((d, d), pygame.SRCALPHA)
         c = self.joy_radius + 5
-        pygame.draw.circle(self._base_surf, (20, 24, 38, 120), (c, c), self.joy_radius)
-        pygame.draw.circle(self._base_surf, (80, 90, 130, 180), (c, c), self.joy_radius, 3)
+        pygame.draw.circle(self._base_surf, (20, 24, 38, 85), (c, c), self.joy_radius)
+        pygame.draw.circle(self._base_surf, (80, 90, 130, 135), (c, c), self.joy_radius, 2)
 
         # Knob joystick (activo vs inactivo)
         kd = self.knob_radius * 2 + 6
@@ -119,9 +120,9 @@ class TouchControls:
                     bd = br * 2 + 8
                     bc = br + 4
                     bsurf = pygame.Surface((bd, bd), pygame.SRCALPHA)
-                    fill_a = 210 if is_down else 135
+                    fill_a = 185 if is_down else 95
                     fill_col = (*col[:3], fill_a)
-                    edge_col = (255, 255, 255, 230) if is_down else (*col[:3], 210)
+                    edge_col = (255, 255, 255, 220) if is_down else (*col[:3], 170)
                     pygame.draw.circle(bsurf, fill_col, (bc, bc), br)
                     pygame.draw.circle(bsurf, edge_col, (bc, bc), br, 3 if is_down else 2)
                     self._btn_surfs[(bid, is_down, is_focus)] = (bsurf, br)
@@ -294,6 +295,9 @@ class TouchControls:
                     game.inv_ui.show(game)
         elif bid == "pause":
             game.state = "paused"
+        elif bid == "quests":
+            if getattr(game, "quest_ui", None):
+                game.quest_ui.toggle()
         elif bid == "chat":
             if getattr(game, "mp_session", None) and getattr(game, "chat_ui", None):
                 game.chat_ui.toggle_or_prompt(game.mp_session)
