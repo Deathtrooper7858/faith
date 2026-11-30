@@ -14,7 +14,7 @@ from .inventory import ItemStack
 from .net import config as net_config
 from .net.supabase_client import SupabaseRestClient
 from .net.sync import MultiplayerSession
-from .ui import menus, widgets as W
+from .ui import keybinds as KB, menus, widgets as W
 from .ui.hud import HUD, hotbar_rect
 from .ui.inventory_ui import InventoryUI
 from .ui.touch_controls import TouchControls
@@ -110,6 +110,10 @@ class Game:
         self.npc_dialog = menus.NPCDialogOverlay()
         self.quest_ui = menus.QuestPartyOverlay()
         self.world_map = menus.WorldMapOverlay()
+        self.keybinds = KB.load_keybinds()
+        self.options_ui = menus.OptionsControlsOverlay(
+            self.keybinds, KB.save_keybinds, lambda: setattr(self, "show_controls", False)
+        )
         self.quests = QuestManager()
         self.npcs = []
         self.settlements = []
@@ -328,9 +332,27 @@ class Game:
         self.hud.minimap.reset(self.level, (int(self.player.x // TS), int(self.player.y // TS)))
         if rebuild_settlements:
             self.npcs, self.settlements = build_world_settlements(self.overworld)
+        self._ensure_clear_spawn()
         self.last_day = self.day
         self.autosave_t = S.AUTOSAVE_SECONDS
         self.was_night = self.level_darkness() > 110
+
+    def _ensure_clear_spawn(self):
+        """Asegura que el jugador nunca aparezca atascado en una valla, muro u objeto."""
+        p, lv = self.player, self.level
+        if not p or not lv:
+            return
+        tx0, ty0 = int(p.x // TS), int(p.y // TS)
+        if lv.tile(tx0, ty0) not in T.SOLID and (tx0, ty0) not in lv.structs:
+            return
+        for r in range(1, 10):
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    tx, ty = tx0 + dx, ty0 + dy
+                    if lv.tile(tx, ty) not in T.SOLID and (tx, ty) not in lv.structs:
+                        p.teleport((tx + 0.5) * TS, (ty + 0.5) * TS)
+                        self.cam = [p.x - S.SCREEN_W / 2, p.y - 24 - S.SCREEN_H / 2]
+                        return
 
     def continue_game(self):
         d = save.read()
@@ -687,13 +709,12 @@ class Game:
                 self.state = "paused"
             return
         if self.show_controls:
-            if e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) or (hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN):
-                self.show_controls = False
+            self.options_ui.handle_event(e)
             return
         if e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
             pygame.display.toggle_fullscreen()
             return
-        if e.type == pygame.KEYDOWN and e.key == pygame.K_n:
+        if e.type == pygame.KEYDOWN and e.key == self.keybinds["mute"] and not (self.mp_session and self.chat_ui.open):
             audio.toggle_mute()
         if self.state == "title":
             self.title.event(e)
@@ -764,23 +785,24 @@ class Game:
         # 5. Teclado y controles de escritorio
         if e.type == pygame.KEYDOWN:
             k = e.key
+            kb = self.keybinds
             if k == pygame.K_ESCAPE:
                 self.state = "paused"
-            elif k in (pygame.K_i, pygame.K_TAB):
+            elif k in (kb["inventory"], pygame.K_TAB):
                 self.inv_ui.show(self)
-            elif k == pygame.K_j:
+            elif k == kb["quests"]:
                 self.quest_ui.toggle()
-            elif k == pygame.K_m:
+            elif k == kb["map"]:
                 self.world_map.toggle()
-            elif k == pygame.K_t and self.mp_session:
+            elif k == kb["chat"] and self.mp_session:
                 self.chat_ui.toggle_or_prompt(self.mp_session)
-            elif k == pygame.K_e:
+            elif k == kb["interact"]:
                 self.interact()
-            elif k == pygame.K_f:
+            elif k == kb["eat"]:
                 p.eat_held()
-            elif k == pygame.K_SPACE:
+            elif k == kb["dash"]:
                 p.dash()
-            elif k == pygame.K_q:
+            elif k == kb["drop"]:
                 self._drop_held()
             elif k == pygame.K_F3:
                 self.debug = not self.debug
@@ -910,14 +932,15 @@ class Game:
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
         if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.fade_job:
-            if keys[pygame.K_a] or keys[pygame.K_LEFT]: mv[0] -= 1
-            if keys[pygame.K_d] or keys[pygame.K_RIGHT]: mv[0] += 1
-            if keys[pygame.K_w] or keys[pygame.K_UP]: mv[1] -= 1
-            if keys[pygame.K_s] or keys[pygame.K_DOWN]: mv[1] += 1
+            kb = self.keybinds
+            if keys[kb["left"]] or keys[pygame.K_LEFT]: mv[0] -= 1
+            if keys[kb["right"]] or keys[pygame.K_RIGHT]: mv[0] += 1
+            if keys[kb["up"]] or keys[pygame.K_UP]: mv[1] -= 1
+            if keys[kb["down"]] or keys[pygame.K_DOWN]: mv[1] += 1
             if self.touch.enabled and (self.touch.move_vector[0] != 0 or self.touch.move_vector[1] != 0):
                 mv[0] += self.touch.move_vector[0]
                 mv[1] += self.touch.move_vector[1]
-        run = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]) or (self.touch.enabled and self.touch.is_running)
+        run = bool(keys[self.keybinds["run"]] or keys[pygame.K_RSHIFT]) or (self.touch.enabled and self.touch.is_running)
         buttons = pygame.mouse.get_pressed()
         mx, my = pygame.mouse.get_pos()
         wx, wy = mx + self.cam[0], my + self.cam[1]
@@ -1004,7 +1027,7 @@ class Game:
             elif self.state == "paused":
                 self.pause_menu.draw(scr)
         if self.show_controls:
-            menus.draw_controls(scr)
+            self.options_ui.draw(scr)
         if self.fade > 0:
             self._fade_surface.fill((0, 0, 0))
             self._fade_surface.set_alpha(int(255 * self.fade))
@@ -1027,7 +1050,7 @@ class Game:
         cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
         lv.draw(scr, cx, cy)
         col, dk = lighting.ambient(0.33)
-        self.lighting.render(scr, cx, cy, col, dk, [])
+        self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
         self.title.draw(scr)
 
     def _draw_auth(self, scr):
@@ -1035,7 +1058,7 @@ class Game:
         cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
         lv.draw(scr, cx, cy)
         col, dk = lighting.ambient(0.33)
-        self.lighting.render(scr, cx, cy, col, dk, [])
+        self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
         if self.auth_menu:
             self.auth_menu.draw(scr)
 
@@ -1044,7 +1067,7 @@ class Game:
         cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
         lv.draw(scr, cx, cy)
         col, dk = lighting.ambient(0.33)
-        self.lighting.render(scr, cx, cy, col, dk, [])
+        self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
         if self.mp_menu:
             self.mp_menu.draw(scr)
 

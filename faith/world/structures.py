@@ -103,6 +103,9 @@ class Structure:
         if k not in ("torch",) and not self.spec.get("wall"):
             sh = assets.shadow(int(w * 1.05), 16, 90)
             surf.blit(sh, (int(bx - w * 0.52), int(by - 14)))
+        elif self.spec.get("wall"):
+            sh = assets.shadow(TS + 6, 12, 70)
+            surf.blit(sh, (int(bx - (TS + 6) // 2), int(by - 8)))
         if self.spec.get("wall"):
             surf.blit(spr, (int(bx - TS / 2), int(by - TS)))      # los muros ocupan el tile completo
             return

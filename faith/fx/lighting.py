@@ -44,20 +44,40 @@ _glow_cache = {}
 
 
 def _glow(radius, color, intensity):
-    """Gradiente radial de luz de color (se SUMA a la capa ambiente)."""
+    """Gradiente radial suave por píxel (sin anillos concéntricos, cacheado)."""
     key = (int(radius), color, int(intensity) // 8)
     s = _glow_cache.get(key)
     if s is None:
-        r = max(3, int(radius))
-        s = pygame.Surface((r * 2, r * 2))
-        s.fill((0, 0, 0))
+        r = max(4, int(radius))
+        d = r * 2
+        s = pygame.Surface((d, d))
         k_int = (int(intensity) // 8 * 8) / 255.0
-        steps = max(12, min(48, r))
-        for i in range(steps):
-            k = i / steps                       # 0 = borde, 1 = centro
-            f = (k ** 1.3) * k_int
-            c = (int(color[0] * f), int(color[1] * f), int(color[2] * f))
-            pygame.draw.circle(s, c, (r, r), max(1, int(r * (1 - k * 0.97))))
+        try:
+            import numpy as np
+            yy, xx = np.ogrid[:d, :d]
+            dist = np.sqrt((xx - r + 0.5) ** 2 + (yy - r + 0.5) ** 2) / float(r)
+            t = np.clip(1.0 - dist, 0.0, 1.0)
+            falloff = (t * t * (3.0 - 2.0 * t)) ** 1.25 * k_int
+            arr = np.zeros((d, d, 3), dtype=np.uint8)
+            arr[:, :, 0] = np.clip(falloff * color[0], 0, 255).astype(np.uint8)
+            arr[:, :, 1] = np.clip(falloff * color[1], 0, 255).astype(np.uint8)
+            arr[:, :, 2] = np.clip(falloff * color[2], 0, 255).astype(np.uint8)
+            pygame.surfarray.blit_array(s, arr)
+        except Exception:
+            s.fill((0, 0, 0))
+            inv_r = 1.0 / r
+            pa = pygame.PixelArray(s)
+            for y in range(d):
+                dy = (y - r + 0.5) * inv_r
+                dy2 = dy * dy
+                for x in range(d):
+                    dx = (x - r + 0.5) * inv_r
+                    dist2 = dx * dx + dy2
+                    if dist2 < 1.0:
+                        t = 1.0 - math.sqrt(dist2)
+                        f = (t * t * (3.0 - 2.0 * t)) * k_int
+                        pa[x, y] = (int(color[0] * f), int(color[1] * f), int(color[2] * f))
+            del pa
         try:
             if pygame.display.get_surface():
                 s = s.convert()
@@ -78,26 +98,38 @@ class Lighting:
         self._vignette = self._build_vignette()
 
     def _build_vignette(self):
-        """Viñeta atmosférica suave cacheada una sola vez para PC y móvil."""
-        vw, vh = S.SCREEN_W // 4, S.SCREEN_H // 4
+        """Viñeta atmosférica continua por píxel (sin bandas) cacheada una sola vez."""
+        vw, vh = 160, 90
         v = pygame.Surface((vw, vh), pygame.SRCALPHA)
-        cx, cy = vw / 2.0, vh / 2.0
-        max_d = math.hypot(cx, cy)
-        for i in range(6, 0, -1):
-            frac = i / 6.0
-            alpha = int(48 * (frac ** 1.8))
-            pygame.draw.ellipse(
-                v,
-                (4, 6, 14, alpha),
-                (int(cx * (1 - frac * 1.15)), int(cy * (1 - frac * 1.15)), int(vw * frac * 1.15), int(vh * frac * 1.15)),
-                max(2, int(vw * 0.08)),
-            )
+        try:
+            import numpy as np
+            yy, xx = np.ogrid[:vh, :vw]
+            nx = (xx - vw * 0.5) / (vw * 0.5)
+            ny = (yy - vh * 0.5) / (vh * 0.5)
+            dist = np.sqrt(nx * nx + ny * ny)
+            t = np.clip((dist - 0.55) / 0.85, 0.0, 1.0)
+            alpha = (t * t * (3.0 - 2.0 * t) * 115.0).astype(np.uint8)
+            v.fill((4, 6, 14, 0))
+            pa = pygame.surfarray.pixels_alpha(v)
+            pa[:] = alpha.T
+            del pa
+        except Exception:
+            cx, cy = vw * 0.5, vh * 0.5
+            for y in range(vh):
+                ny = (y - cy) / cy
+                for x in range(vw):
+                    nx = (x - cx) / cx
+                    d = math.sqrt(nx * nx + ny * ny)
+                    t = max(0.0, min(1.0, (d - 0.55) / 0.85))
+                    a = int(t * t * (3.0 - 2.0 * t) * 110)
+                    if a > 0:
+                        v.set_at((x, y), (4, 6, 14, a))
         try:
             return pygame.transform.smoothscale(v, (S.SCREEN_W, S.SCREEN_H))
         except Exception:
             return pygame.transform.scale(v, (S.SCREEN_W, S.SCREEN_H))
 
-    def render(self, screen, cx, cy, amb, darkness, lights):
+    def render(self, screen, cx, cy, amb, darkness, lights, use_vignette=True):
         """amb: color multiplicador ambiente. lights: [(x, y, radio, intensidad 0..255, (r,g,b))]"""
         if min(amb) >= 252 and not lights:
             return                                           # pleno día: nada que hacer
@@ -126,7 +158,7 @@ class Lighting:
             except (TypeError, pygame.error):
                 big = pygame.transform.scale(lay, (S.SCREEN_W + SCALE * 2, S.SCREEN_H + SCALE * 2))
         screen.blit(big, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        if not is_fast_mode and darkness > 45 and self._vignette:
+        if use_vignette and not is_fast_mode and darkness > 45 and self._vignette:
             screen.blit(self._vignette, (0, 0))
 
 

@@ -114,8 +114,10 @@ def _frames(kind):
         if r.w > 0 and r.h > 0:
             cell = cell.subsurface(r).copy()
         spr = pygame.transform.scale(cell, (max(1, int(cell.get_width() * sc)), max(1, int(cell.get_height() * sc))))
+        spr2 = pygame.transform.scale(spr, (spr.get_width() + 2, max(1, spr.get_height() - 2)))
         anc = (spr.get_width() // 2, spr.get_height())
-        g = dict(anims={"idle": [spr]}, anchors={"idle": [anc]}, kind="cell")
+        anc2 = (spr2.get_width() // 2, spr2.get_height())
+        g = dict(anims={"idle": [spr, spr2], "walk": [spr, spr2]}, anchors={"idle": [anc, anc2], "walk": [anc, anc2]}, kind="cell")
     _gfx[kind] = g
     return g
 
@@ -450,6 +452,9 @@ class Mob:
         elif g["kind"] == "tiny":
             anim_key = "walk"
             frame_idx = int(self.anim_t * (10 if moving or self.flying else 5)) % len(anims[anim_key])
+        elif g["kind"] == "cell":
+            anim_key = "walk" if moving else "idle"
+            frame_idx = int(self.anim_t * (8 if moving else 2.2)) % len(anims[anim_key])
         img = anims[anim_key][frame_idx]
         ax, ay = anchors[anim_key][frame_idx]
         bob = 0

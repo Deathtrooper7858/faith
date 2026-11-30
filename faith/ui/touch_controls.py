@@ -142,8 +142,8 @@ class TouchControls:
         if is_synthetic and e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             return True
 
-        # Si el inventario está abierto o juego en pausa, no capturar controles de movimiento
-        if game.state != "play" or game.inv_ui.open:
+        # Si alguna interfaz está abierta o juego en pausa, no capturar controles de movimiento
+        if game.state != "play" or game.inv_ui.open or game.npc_dialog.open or game.quest_ui.open or game.world_map.open:
             return False
 
         # Eventos Multi-Touch nativos

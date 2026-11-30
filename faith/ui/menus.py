@@ -51,7 +51,7 @@ class Title:
         if on_multiplayer:
             self.buttons.append(W.Button("Multijugador (En línea)", (cx - 160, y, 320, 48), on_multiplayer))
             y += 58
-        self.buttons.append(W.Button("Controles", (cx - 160, y, 320, 48), on_controls))
+        self.buttons.append(W.Button("Opciones / Controles", (cx - 160, y, 320, 48), on_controls))
         y += 58
         self.buttons.append(W.Button("Salir", (cx - 160, y, 320, 48), on_quit))
         self.t = 0.0
@@ -104,7 +104,7 @@ class Pause:
         self.buttons = [
             W.Button("Continuar", (cx - 150, y, 300, 46), on_resume),
             W.Button("Guardar partida", (cx - 150, y + 52, 300, 46), on_save),
-            W.Button("Controles", (cx - 150, y + 104, 300, 46), on_controls),
+            W.Button("Opciones / Controles", (cx - 150, y + 104, 300, 46), on_controls),
         ]
         next_y = y + 156
         if is_apk and on_touch:
@@ -889,10 +889,89 @@ class WorldMapOverlay:
 
         W.text(
             surf,
-            "Rojo/Blanco: Tú  ·  Dorado: Aldeas/Castillos/Ciudades  ·  Verde: NPCs  ·  Morado: Cuevas  ·  [N] Silenciar",
+            "Rojo/Blanco: Tú  ·  Dorado: Aldeas/Castillos/Ciudades  ·  Verde: NPCs  ·  Morado: Cuevas",
             (x + w // 2, y + h - 22),
             16,
             S.C_DIM,
             "midbottom",
         )
+
+
+class OptionsControlsOverlay:
+    """Menú de opciones y reasignación de teclas (PC, Web y .exe)."""
+
+    def __init__(self, keybinds, on_save_cb, on_close_cb):
+        self.keybinds = keybinds
+        self.on_save_cb = on_save_cb
+        self.on_close_cb = on_close_cb
+        self.listening_action = None
+
+    def handle_event(self, e):
+        from . import keybinds as KB
+        if self.listening_action:
+            if e.type == pygame.KEYDOWN:
+                if e.key != pygame.K_ESCAPE:
+                    self.keybinds[self.listening_action] = e.key
+                    self.on_save_cb(self.keybinds)
+                self.listening_action = None
+                audio.play("click")
+                return True
+            return True
+
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            self.on_close_cb()
+            return True
+
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if pos:
+            w, h = 840, 560
+            x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+            if pygame.Rect(x + w - 110, y + 16, 90, 34).collidepoint(pos):
+                self.on_close_cb()
+                audio.play("click")
+                return True
+            if pygame.Rect(x + 28, y + h - 52, 180, 36).collidepoint(pos):
+                self.keybinds.clear()
+                self.keybinds.update(KB.DEFAULT_KEYBINDS)
+                self.on_save_cb(self.keybinds)
+                audio.play("click")
+                return True
+            for i, (act, _lbl) in enumerate(KB.KEYBIND_ORDER):
+                col = i // 7
+                row = i % 7
+                bx = x + 28 + col * 400
+                by = y + 74 + row * 58
+                if pygame.Rect(bx + 230, by, 140, 42).collidepoint(pos):
+                    self.listening_action = act
+                    audio.play("click")
+                    return True
+        return False
+
+    def draw(self, surf):
+        from . import keybinds as KB
+        surf.blit(_dim(195, (4, 6, 14)), (0, 0))
+        w, h = 840, 560
+        x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        W.panel(surf, (x, y, w, h), 244, 16)
+        W.text(surf, "OPCIONES Y CONTROLES", (x + 28, y + 18), 32, S.C_GOLD)
+        W.Button("Cerrar", (x + w - 110, y + 16, 90, 34), lambda: None).draw(surf)
+
+        for i, (act, lbl) in enumerate(KB.KEYBIND_ORDER):
+            col = i // 7
+            row = i % 7
+            bx = x + 28 + col * 400
+            by = y + 74 + row * 58
+            W.text(surf, lbl, (bx, by + 11), 20, S.C_TEXT)
+            is_wait = self.listening_action == act
+            key_txt = "Pulsa tecla..." if is_wait else KB.key_label(self.keybinds.get(act, 0))
+            edge = S.C_GOLD if is_wait else S.C_PANEL_EDGE
+            W.panel(surf, (bx + 230, by, 140, 42), 230, 8, edge, (28, 32, 48), shadow=False)
+            W.text(surf, key_txt, (bx + 300, by + 21), 19, S.C_GOLD if is_wait else S.C_TEXT, "center")
+
+        W.Button("Restablecer", (x + 28, y + h - 52, 180, 36), lambda: None).draw(surf)
+        W.text(surf, "Haz clic en una tecla para cambiarla  ·  [Esc] Cerrar", (x + w - 28, y + h - 34), 18, S.C_DIM, "midright")
 
