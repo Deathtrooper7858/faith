@@ -132,6 +132,12 @@ class HUD:
         W.text(surf, f"Gemas: {gems}", (268, 214), 16, (110, 238, 255), "topright")
         self._hotbar(surf, p)
         self._clock(surf, game)
+        if getattr(game, "prefs", {}).get("show_coords", False) or getattr(game, "debug", False):
+            tx, ty = int(p.x // S.TILE), int(p.y // S.TILE)
+            bname = "Cueva" if game.level.is_cave else game.overworld.biome(p.x, p.y).capitalize()
+            W.panel(surf, (212, 16, 176, 44), 205, 10)
+            W.text(surf, f"X:{tx}  Y:{ty}", (224, 21), 17, S.C_GOLD)
+            W.text(surf, bname, (224, 40), 14, S.C_DIM)
         self.minimap.draw(surf, game.level, p, (S.SCREEN_W - 236, 20), game.level.t)
         self.toasts.draw(surf)
         self._prompt(surf, game)

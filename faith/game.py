@@ -15,6 +15,7 @@ from .net import config as net_config
 from .net.supabase_client import SupabaseRestClient
 from .net.sync import MultiplayerSession
 from .ui import keybinds as KB, menus, widgets as W
+from .ui.gamepad import GamepadManager
 from .ui.hud import HUD, hotbar_rect
 from .ui.inventory_ui import InventoryUI
 from .ui.touch_controls import TouchControls
@@ -114,8 +115,14 @@ class Game:
         self.world_map = menus.WorldMapOverlay()
         self.trade_ui = menus.TradeOverlay()
         self.keybinds = KB.load_keybinds()
+        self.gamepad_binds = KB.load_gamepad_binds()
+        self.prefs = KB.load_prefs()
+        self.gamepad = GamepadManager()
         self.options_ui = menus.OptionsControlsOverlay(
-            self.keybinds, KB.save_keybinds, lambda: setattr(self, "show_controls", False)
+            self.keybinds, KB.save_keybinds, lambda: setattr(self, "show_controls", False),
+            gamepad_binds=self.gamepad_binds, on_save_gp_cb=KB.save_gamepad_binds,
+            prefs=self.prefs, on_save_prefs_cb=KB.save_prefs,
+            get_touch_cb=lambda: self.touch.enabled, toggle_touch_cb=self.toggle_touch,
         )
         self.quests = QuestManager()
         self.npcs = []
@@ -132,9 +139,10 @@ class Game:
                                       is_apk=self.touch.is_apk)
 
     def toggle_touch(self):
-        if self.touch.is_apk:
-            self.touch.enabled = not self.touch.enabled
-            self.touch.visible = self.touch.enabled
+        self.touch.enabled = not self.touch.enabled
+        self.touch.visible = self.touch.enabled
+        if self.touch.enabled and getattr(self.touch, "_base_surf", None) is None:
+            self.touch._init_surfaces()
 
     # ══ menús / estados ══════════════════════════════════════════════════
     def _build_menus(self):
@@ -719,6 +727,7 @@ class Game:
         if self.show_controls:
             self.options_ui.handle_event(e)
             return
+        self.gamepad.handle_event(e)
         if e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
             pygame.display.toggle_fullscreen()
             return
@@ -854,6 +863,10 @@ class Game:
     def update(self, dt):
         dt = min(dt, 0.05)
         self.fps = self.fps * 0.95 + (1.0 / max(dt, 1e-3)) * 0.05
+        self.gamepad.poll(self.gamepad_binds)
+        if self.show_controls:
+            self.options_ui.poll_gamepad(self.gamepad)
+            return
         if self.state == "title":
             self.bg_t += dt
             self.bg_level.t += dt
@@ -942,6 +955,48 @@ class Game:
             return
         self.elapsed += dt
         self.touch.update(dt, self)
+        gp = self.gamepad
+        if gp.just_pressed:
+            if self.inv_ui.open:
+                if gp.just_pressed & {"inventory", "pause", "dash"}:
+                    self.inv_ui.close(self)
+            elif self.quest_ui.open:
+                if gp.just_pressed & {"quests", "pause", "dash"}:
+                    self.quest_ui.open = False
+            elif self.world_map.open:
+                if gp.just_pressed & {"map", "pause", "dash"}:
+                    self.world_map.open = False
+            elif self.trade_ui.open:
+                if gp.just_pressed & {"trade", "pause", "dash"}:
+                    self.trade_ui.open = False
+            elif self.npc_dialog.open:
+                if gp.just_pressed & {"interact", "pause", "dash"}:
+                    self.npc_dialog.close()
+            elif not self.chat_ui.open and not self.fade_job:
+                if "pause" in gp.just_pressed:
+                    self.state = "paused"
+                elif "inventory" in gp.just_pressed:
+                    self.inv_ui.show(self)
+                elif "quests" in gp.just_pressed:
+                    self.quest_ui.toggle()
+                elif "map" in gp.just_pressed:
+                    self.world_map.toggle()
+                elif "trade" in gp.just_pressed:
+                    self.trade_ui.toggle()
+                elif "chat" in gp.just_pressed and self.mp_session:
+                    self.chat_ui.toggle_or_prompt(self.mp_session)
+                elif "interact" in gp.just_pressed:
+                    self.interact()
+                elif "eat" in gp.just_pressed:
+                    p.eat_held()
+                elif "dash" in gp.just_pressed:
+                    p.dash()
+                elif "drop" in gp.just_pressed:
+                    self._drop_held()
+                elif "slot_prev" in gp.just_pressed:
+                    p.inv.scroll(-1)
+                elif "slot_next" in gp.just_pressed:
+                    p.inv.scroll(1)
         keys = pygame.key.get_pressed()
         mv = [0.0, 0.0]
         if not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.trade_ui.open and not self.fade_job:
@@ -953,12 +1008,24 @@ class Game:
             if self.touch.enabled and (self.touch.move_vector[0] != 0 or self.touch.move_vector[1] != 0):
                 mv[0] += self.touch.move_vector[0]
                 mv[1] += self.touch.move_vector[1]
-        run = bool(keys[self.keybinds["run"]] or keys[pygame.K_RSHIFT]) or (self.touch.enabled and self.touch.is_running)
+            if gp.move[0] != 0.0 or gp.move[1] != 0.0:
+                mv[0] += gp.move[0]
+                mv[1] += gp.move[1]
+        run = bool(keys[self.keybinds["run"]] or keys[pygame.K_RSHIFT]) or (self.touch.enabled and self.touch.is_running) or ("run" in gp.held_actions)
         buttons = pygame.mouse.get_pressed()
         mx, my = pygame.mouse.get_pos()
         wx, wy = mx + self.cam[0], my + self.cam[1]
         block = bool(buttons[2]) and not self.inv_ui.open
         p.update(dt, self.level, tuple(mv), run, block)
+        if "attack" in gp.held_actions and not self.inv_ui.open and not self.chat_ui.open and not self.npc_dialog.open and not self.quest_ui.open and not self.world_map.open and not self.trade_ui.open and not self.fade_job:
+            if gp.aim[0] != 0.0 or gp.aim[1] != 0.0:
+                awx, awy = p.x + gp.aim[0] * 56, p.y - 14 + gp.aim[1] * 56
+            elif self.focus and self.focus[0] in ("object", "struct") and self.focus[1]:
+                fo = self.focus[1]
+                awx, awy = (fo.center() if self.focus[0] == "struct" else (fo.x, fo.y - 14))
+            else:
+                awx, awy = p.x + p.fx * 50, p.y - 14 + p.fy * 50
+            p.use(self.level, awx, awy)
         # Ataque continuo por ratón exclusivo para modo escritorio / PC sin táctil.
         # En modo táctil, el ataque se gestiona con el botón ATACAR o toques directos fuera de controles.
         if not self.touch.enabled:
@@ -1144,7 +1211,7 @@ class Game:
                 self.world_map.draw(scr, self)
             if self.trade_ui.open:
                 self.trade_ui.draw(scr, self)
-            if self.touch.is_apk and self.touch.enabled:
+            if self.touch.enabled:
                 self.touch.draw(scr, self)
         else:
             pass

@@ -321,6 +321,30 @@ function show_infobox() {
         return true;
     }, true);
     window.IS_FAITH_APK = (/Android|iPhone|iPad|iPod|FaithAPK/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)) || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
+    window.IS_FAITH_MOBILE = window.IS_FAITH_APK || (!!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) && (navigator.maxTouchPoints || 0) > 0);
+    window.__faithGetGamepads = function() {
+        try {
+            if (!navigator.getGamepads) return "[]";
+            var pads = navigator.getGamepads();
+            var out = [];
+            for (var i = 0; i < pads.length; i++) {
+                var p = pads[i];
+                if (!p || !p.connected) continue;
+                var btns = [];
+                for (var b = 0; b < p.buttons.length; b++) {
+                    btns.push(p.buttons[b] ? (p.buttons[b].pressed ? 1 : (p.buttons[b].value > 0.45 ? 1 : 0)) : 0);
+                }
+                var axes = [];
+                for (var a = 0; a < p.axes.length; a++) {
+                    axes.push(Number(p.axes[a].toFixed(3)));
+                }
+                out.push({index: p.index, id: p.id || "Gamepad", axes: axes, buttons: btns});
+            }
+            return JSON.stringify(out);
+        } catch (err) {
+            return "[]";
+        }
+    };
     (function() {
         function unlock() {
             if (window.MM) { window.MM.UME = true; }

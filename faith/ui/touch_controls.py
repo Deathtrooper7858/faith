@@ -8,20 +8,20 @@ import pygame
 from .. import settings as S
 from . import widgets as W
 
-def is_apk_platform() -> bool:
-    """Detecta si el juego se está ejecutando como aplicación nativa APK en Android (Capacitor/Python-for-Android)."""
+def is_mobile_or_apk_platform() -> bool:
+    """Detecta si el juego corre en APK Android o en un navegador móvil/tablet (excluyendo navegadores de PC)."""
     # 1. Plataforma Android nativa o python-for-android
     if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
         return True
     if any(k in os.environ for k in ("ANDROID_ARGUMENT", "ANDROID_ENTRYPOINT", "ANDROID_BOOTLOGO", "FAITH_APK")):
         return True
-    # 2. Pygbag / WebAssembly dentro del WebView del APK de Android (Capacitor)
+    # 2. Pygbag / WebAssembly en navegador móvil o WebView del APK
     if sys.platform == "emscripten" or "pygbag" in sys.modules:
         try:
             import platform
             window = getattr(platform, "window", None)
             if window:
-                if getattr(window, "IS_FAITH_APK", False):
+                if getattr(window, "IS_FAITH_MOBILE", False) or getattr(window, "IS_FAITH_APK", False):
                     return True
                 cap = getattr(window, "Capacitor", None)
                 if cap:
@@ -34,12 +34,18 @@ def is_apk_platform() -> bool:
                 nav = getattr(window, "navigator", None)
                 if nav:
                     ua = str(getattr(nav, "userAgent", "")).lower()
-                    if "faithapk" in ua or "android" in ua or "iphone" in ua or "ipad" in ua or "ipod" in ua:
+                    if any(tok in ua for tok in ("faithapk", "android", "iphone", "ipad", "ipod", "mobile")):
+                        return True
+                    if getattr(nav, "maxTouchPoints", 0) > 1 and "macintosh" in ua:
                         return True
         except Exception:
             pass
-    # En PC (Windows, macOS, Linux de escritorio) NUNCA es APK
+    # En PC (Windows, macOS, Linux de escritorio) no se activa automáticamente
     return False
+
+
+def is_apk_platform() -> bool:
+    return is_mobile_or_apk_platform()
 
 
 IS_APK = is_apk_platform()
@@ -60,6 +66,8 @@ class TouchControls:
         self.joy_finger = None
         self.move_vector = [0.0, 0.0]
         self.is_running = False
+        self._joy_sprint = False
+        self.run_toggled = False
 
         # Dedos activos: finger_id -> {"btn": str or None, "pos": (x, y)}
         self.touches = {}
@@ -70,12 +78,14 @@ class TouchControls:
             {"id": "interact", "pos": (S.SCREEN_W - 196, S.SCREEN_H - 104), "r": 35, "label": "USAR", "color": (90, 160, 230)},
             {"id": "dash", "pos": (S.SCREEN_W - 92, S.SCREEN_H - 208), "r": 33, "label": "ESQUIVA", "color": (220, 180, 70)},
             {"id": "eat", "pos": (S.SCREEN_W - 192, S.SCREEN_H - 196), "r": 29, "label": "COMER", "color": (100, 190, 120)},
+            {"id": "run", "pos": (226, S.SCREEN_H - 76), "r": 28, "label": "CORRER", "color": (235, 165, 65)},
             {"id": "inv", "pos": (S.SCREEN_W - 56, 260), "r": 32, "label": "MOCHILA", "color": (160, 130, 200)},
             {"id": "quests", "pos": (S.SCREEN_W - 56, 336), "r": 28, "label": "MISIONES", "color": (230, 185, 90)},
             {"id": "trade", "pos": (S.SCREEN_W - 56, 404), "r": 26, "label": "TRADE", "color": (85, 205, 190)},
             {"id": "pause", "pos": (S.SCREEN_W - 44, 42), "r": 22, "label": "||", "color": (130, 140, 160)},
             {"id": "chat", "pos": (S.SCREEN_W - 100, 42), "r": 22, "label": "CHAT", "color": (90, 185, 225)},
             {"id": "map", "pos": (S.SCREEN_W - 156, 42), "r": 22, "label": "MAPA", "color": (120, 195, 130)},
+            {"id": "options", "pos": (S.SCREEN_W - 212, 42), "r": 22, "label": "OPC", "color": (180, 150, 220)},
         ]
         
         # Botones presionados actualmente
@@ -130,8 +140,7 @@ class TouchControls:
                     self._btn_surfs[(bid, is_down, is_focus)] = (bsurf, br)
 
     def handle_event(self, e, game):
-        # En versión de escritorio, NUNCA activar ni procesar controles táctiles en pantalla
-        if not self.is_apk or not self.enabled:
+        if not self.enabled:
             return False
 
         # Registrar eventos táctiles nativos
@@ -206,7 +215,8 @@ class TouchControls:
             self.joy_finger = None
             self.move_vector = [0.0, 0.0]
             self.knob_pos = list(self.joy_center)
-            self.is_running = False
+            self._joy_sprint = False
+            self.is_running = self.run_toggled
             self.touches.pop(fid, None)
             return True
 
@@ -240,14 +250,15 @@ class TouchControls:
         if dist > deadzone:
             factor = min(1.0, (dist - deadzone) / (self.joy_radius - deadzone))
             self.move_vector = [nx * factor, ny * factor]
-            # Si se estira a más del 80 %, corre automáticamente
-            self.is_running = factor > 0.82
+            # Si se estira a más del 82 %, corre automáticamente
+            self._joy_sprint = factor > 0.82
         else:
             self.move_vector = [0.0, 0.0]
-            self.is_running = False
+            self._joy_sprint = False
+        self.is_running = self._joy_sprint or self.run_toggled
 
     def is_touch_in_controls(self, pos):
-        if not self.is_apk or not self.enabled or not self.visible:
+        if not self.enabled or not self.visible:
             return False
         # 1. Zona joystick (área inferior izquierda, sin pisar la hotbar)
         if pos[0] < 380 and pos[1] > 200:
@@ -286,8 +297,13 @@ class TouchControls:
             game.interact()
         elif bid == "dash":
             p.dash()
+        elif bid == "run":
+            self.run_toggled = not self.run_toggled
+            self.is_running = self._joy_sprint or self.run_toggled
         elif bid == "eat":
             p.eat_held()
+        elif bid == "options":
+            game.show_controls = True
         elif bid == "inv":
             now = time.time()
             if now - getattr(self, "_last_inv_toggle", 0.0) > 0.3:
@@ -312,7 +328,7 @@ class TouchControls:
                 game.chat_ui.toggle_or_prompt(game.mp_session)
 
     def update(self, dt, game):
-        if not self.is_apk or not self.enabled or game.state != "play" or game.inv_ui.open:
+        if not self.enabled or game.state != "play" or game.inv_ui.open:
             return
 
         # Si el botón de ataque sigue presionado, mantener uso continuo
@@ -328,7 +344,7 @@ class TouchControls:
                 p.use(game.level, wx, wy)
 
     def draw(self, surf, game):
-        if not self.is_apk or not self.enabled or not self.visible:
+        if not self.enabled or not self.visible:
             return
         if game.state != "play":
             return
@@ -362,7 +378,7 @@ class TouchControls:
         for btn in self.buttons:
             bid = btn["id"]
             bx, by = btn["pos"]
-            is_down = bid in self.pressed
+            is_down = bid in self.pressed or (bid == "run" and self.run_toggled)
             is_focus = (bid == "interact" and bool(game.focus))
 
             cached = self._btn_surfs.get((bid, is_down, is_focus))
