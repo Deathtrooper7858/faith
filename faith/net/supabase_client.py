@@ -167,9 +167,13 @@ class SupabaseRestClient:
             raise SupabaseError("Supabase no está configurado (.env / variables de entorno).")
         import platform
         win = getattr(platform, "window", None)
-        start_fn = getattr(win, "__faithHttpStart", None) if win else None
-        poll_fn = getattr(win, "__faithHttpPoll", None) if win else None
-        if not callable(start_fn) or not callable(poll_fn):
+        has_bridge = False
+        if win is not None:
+            try:
+                has_bridge = bool(win.eval("Boolean(window.__faithHttpStart && window.__faithHttpPoll)"))
+            except Exception:
+                has_bridge = False
+        if not has_bridge:
             return self._request_web_xhr(method, full_url, body, prefer)
         headers = {
             "apikey": self.key,
@@ -180,9 +184,13 @@ class SupabaseRestClient:
         if prefer:
             headers["Prefer"] = prefer
         payload = json.dumps(body, separators=(",", ":")) if body is not None else ""
-        req_id = start_fn(method, full_url, json.dumps(headers), payload)
+        js_call = (
+            f"window.__faithHttpStart({json.dumps(method)}, {json.dumps(full_url)}, "
+            f"{json.dumps(json.dumps(headers))}, {json.dumps(payload)})"
+        )
+        req_id = int(win.eval(js_call))
         for _ in range(1200):  # máx ~15s
-            raw_val = poll_fn(req_id)
+            raw_val = win.eval(f"window.__faithHttpPoll({req_id})")
             raw_res = str(raw_val) if raw_val is not None else ""
             if raw_res and raw_res != "null":
                 res = json.loads(raw_res)

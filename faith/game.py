@@ -1037,6 +1037,8 @@ class Game:
                         if not self.mp_menu.busy:
                             self.mp_menu.set_status("Conectado a Supabase · Salas actualizadas.", S.C_GOOD)
                 except Exception as ex:
+                    import traceback
+                    traceback.print_exc()
                     if self.mp_menu and not self.mp_menu.busy:
                         self.mp_menu.set_status(str(ex), S.C_BAD)
             if self._mp_future and self._mp_future.done():
@@ -1055,6 +1057,8 @@ class Game:
                     elif act == "join":
                         self._start_multiplayer_world(res)
                 except Exception as ex:
+                    import traceback
+                    traceback.print_exc()
                     if self.mp_menu:
                         self.mp_menu.set_status(str(ex), S.C_BAD)
             return
