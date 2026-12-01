@@ -183,16 +183,30 @@ class Weather:
     def raining(self):
         return self.intensity > 0.15
 
-    def update(self, dt, outdoors=True, snow=False):
+    def deterministic_target(self, seed, elapsed):
+        """Calcula el objetivo climático determinista a partir de (seed, elapsed) para multijugador."""
+        bucket = int(max(0.0, elapsed) // 110.0)
+        if bucket == 0:
+            return 0.0
+        h = ((int(seed) * 1103515245 + bucket * 2654435761) ^ (bucket * 0x9E3779B9)) & 0xFFFFFFFF
+        roll = (h % 100) / 100.0
+        if roll < 0.28:
+            return [0.5, 0.8, 1.0][(h >> 8) % 3]
+        return 0.0
+
+    def update(self, dt, outdoors=True, snow=False, elapsed=None, seed=0):
         self.snow = snow
-        self.timer -= dt
-        if self.timer <= 0:
-            if self.target > 0:
-                self.target = 0.0
-                self.timer = self.rng.uniform(100, 260)
-            else:
-                self.target = self.rng.choice([0.5, 0.8, 1.0])
-                self.timer = self.rng.uniform(40, 110)
+        if elapsed is not None:
+            self.target = self.deterministic_target(seed, elapsed)
+        else:
+            self.timer -= dt
+            if self.timer <= 0:
+                if self.target > 0:
+                    self.target = 0.0
+                    self.timer = self.rng.uniform(100, 260)
+                else:
+                    self.target = self.rng.choice([0.5, 0.8, 1.0])
+                    self.timer = self.rng.uniform(40, 110)
         goal = self.target if outdoors else 0.0
         self.intensity += (goal - self.intensity) * min(1.0, dt * 0.4)
         want = int(self.intensity * (90 if not snow else 70))

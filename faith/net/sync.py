@@ -164,6 +164,9 @@ class MultiplayerSession:
         self._rt_prev_pos = None
         self._rt_last_sig = None
         self._rt_hb = 0.0
+        self._mob_timer = 0.0
+        self._time_timer = 0.0
+        self._remote_mobs = {}      # net_id -> Mob
 
         # Caché por nivel para enviar únicamente deltas
         self._synced_removed = {}   # loc -> set[(tx, ty)]
@@ -406,6 +409,14 @@ class MultiplayerSession:
         if not (new_rem or to_upsert or to_delete or new_drops or picked_drop_ids):
             return
 
+        if new_rem or to_upsert or to_delete:
+            self.realtime.send_event("world_ev", {
+                "loc": loc,
+                "rem": [list(u) for u in new_rem[:40]],
+                "ups": to_upsert[:20],
+                "del": [list(k) for k in to_delete[:20]],
+            })
+
         if self._delta_future and not self._delta_future.done():
             return
 
@@ -427,8 +438,96 @@ class MultiplayerSession:
 
         self._delta_future = self.client.submit(_worker)
 
+    def is_host(self):
+        if not self.remote_players:
+            return True
+        return min([self.player_id] + list(self.remote_players.keys())) == self.player_id
+
+    def broadcast_time(self, elapsed):
+        self.realtime.send_event("time", {"elapsed": round(float(elapsed), 2)})
+
+    def send_mob_hit(self, net_id, dmg, ang, knock):
+        self.realtime.send_event("mob_hit", {
+            "id": str(net_id),
+            "d": round(float(dmg), 1),
+            "a": round(float(ang), 3),
+            "k": round(float(knock), 2),
+        })
+
+    def _apply_world_ev(self, level, loc, data):
+        rem_cache = self._synced_removed.setdefault(loc, set())
+        newly = set()
+        for u in data.get("rem", ()):
+            uid = (int(u[0]), int(u[1]))
+            if uid not in rem_cache:
+                rem_cache.add(uid)
+                newly.add(uid)
+        if newly:
+            level.removed.update(newly)
+            for ch in getattr(level, "chunks", {}).values():
+                if ch.objects:
+                    ch.objects = [o for o in ch.objects if o.uid not in newly]
+        st_cache = self._synced_structs.setdefault(loc, {})
+        for sjson in data.get("ups", ()):
+            key = (int(sjson["tx"]), int(sjson["ty"]))
+            sig = json.dumps(sjson, sort_keys=True, separators=(",", ":"))
+            if st_cache.get(key) != sig:
+                st_cache[key] = sig
+                fresh = Structure.from_json(sjson)
+                existing = level.structs.get(key)
+                if existing is None:
+                    level.structs[key] = fresh
+                else:
+                    existing.items = fresh.items
+                    existing.open = fresh.open
+                if hasattr(level, "invalidate_chunk"):
+                    level.invalidate_chunk(key[0], key[1])
+        for k in data.get("del", ()):
+            key = (int(k[0]), int(k[1]))
+            st_cache.pop(key, None)
+            if key in level.structs:
+                level.structs.pop(key, None)
+                if hasattr(level, "invalidate_chunk"):
+                    level.invalidate_chunk(key[0], key[1])
+
+    def _sync_remote_mobs(self, level, mlist):
+        from ..entities.mobs import Mob
+        seen = set()
+        for item in mlist:
+            nid = str(item.get("id") or "")
+            if not nid:
+                continue
+            seen.add(nid)
+            m = self._remote_mobs.get(nid)
+            if m is None or m not in level.mobs:
+                m = Mob(item["k"], float(item["x"]), float(item["y"]), net_id=nid)
+                m.remote_managed = True
+                self._remote_mobs[nid] = m
+                level.mobs.append(m)
+            m.remote_managed = True
+            m._net_tx = float(item["x"])
+            m._net_ty = float(item["y"])
+            m._net_vx = float(item.get("vx", 0.0))
+            m._net_vy = float(item.get("vy", 0.0))
+            m._net_age = 0.0
+            m.face = int(item.get("f", 1))
+            m.hp = float(item.get("hp", m.hp))
+            if item.get("dy") and not m.dying:
+                m.dying = True
+                m.death_t = 0.0
+        for nid in list(self._remote_mobs.keys()):
+            if nid not in seen:
+                rm = self._remote_mobs.pop(nid)
+                if rm in level.mobs:
+                    level.mobs.remove(rm)
+
     def update(self, dt, game):
-        # 1. Recibir paquetes WebSocket en tiempo real (20 Hz -> 60 FPS sin lag)
+        host = self.is_host()
+        loc = level_loc_key(game.level)
+        game.level.on_mob_hit_cb = self.send_mob_hit
+        game.level.remote_mob_mode = (not host and len(self.remote_players) > 0 and self.realtime.is_joined())
+
+        # 1. Recibir paquetes WebSocket en tiempo real (25 Hz -> 60 FPS sin lag)
         for pkt in self.realtime.drain():
             pid = str(pkt.get("player_id") or "")
             if not pid or pid == self.player_id:
@@ -438,6 +537,47 @@ class MultiplayerSession:
                 self.remote_players[pid] = RemotePlayer(pkt)
             else:
                 rp.apply_snapshot(pkt)
+
+        # 1b. Procesar eventos en tiempo real (tiempo, clima, construcciones, nodos, enemigos)
+        for item in self.realtime.drain_events():
+            ev = item.get("ev")
+            data = item.get("data") or {}
+            if ev == "time" and not host:
+                he = float(data.get("elapsed", game.elapsed))
+                if abs(he - game.elapsed) > 0.65:
+                    game.elapsed = he
+            elif ev == "world_ev" and data.get("loc") == loc:
+                self._apply_world_ev(game.level, loc, data)
+            elif ev == "mobs" and not host and data.get("loc") == loc:
+                self._sync_remote_mobs(game.level, data.get("list") or [])
+            elif ev == "mob_hit" and host:
+                nid = str(data.get("id") or "")
+                for m in game.level.mobs:
+                    if m.net_id == nid:
+                        m.hurt(float(data.get("d", 0)), float(data.get("a", 0)), game.level, game.player, float(data.get("k", 1.0)), from_remote=True)
+                        break
+
+        # 1c. Si es anfitrión, difundir reloj (1 Hz) y enemigos/animales (10 Hz)
+        if host and self.remote_players:
+            self._time_timer -= dt
+            if self._time_timer <= 0:
+                self._time_timer = 1.0
+                self.broadcast_time(game.elapsed)
+            self._mob_timer -= dt
+            if self._mob_timer <= 0 and game.player:
+                self._mob_timer = 0.10
+                px, py = game.player.x, game.player.y
+                near_mobs = sorted(
+                    (m for m in game.level.mobs if not m.remove),
+                    key=lambda m: (m.x - px) ** 2 + (m.y - py) ** 2,
+                )[:28]
+                mlist = [{
+                    "id": m.net_id, "k": m.kind,
+                    "x": round(m.x, 1), "y": round(m.y, 1),
+                    "vx": round(m.vx, 1), "vy": round(m.vy, 1),
+                    "f": m.face, "hp": round(m.hp, 1), "dy": 1 if m.dying else 0,
+                } for m in near_mobs]
+                self.realtime.send_event("mobs", {"loc": loc, "list": mlist})
 
         # 2. Enviar posición + velocidad por WebSocket Realtime (~18 Hz)
         self._rt_timer -= dt

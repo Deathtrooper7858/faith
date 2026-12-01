@@ -41,6 +41,8 @@ class Level:
         self.removed = set()
         self.no_spawn_rects = []
         self.mobs = []
+        self.remote_mob_mode = False
+        self.on_mob_hit_cb = None
         self.projectiles = []
         self.fx = ParticleSystem()
         self.rng = random.Random(seed ^ 0x5F3759DF)
@@ -385,6 +387,8 @@ class Overworld(Level):
 
     # ── apariciones ───────────────────────────────────────────────────────
     def _spawn(self, dt, player, darkness, day):
+        if getattr(self, "remote_mob_mode", False):
+            return
         from ..entities import mobs as M
         self.spawn_timer -= dt
         self.animal_timer -= dt
@@ -467,8 +471,12 @@ class Cave(Level):
             M.spawn(self, self.rng.choices(kinds, weights)[0], (tx + 0.5) * TS, (ty + 0.5) * TS)
 
     def _spawn(self, dt, player, darkness, day):
+        if getattr(self, "remote_mob_mode", False):
+            return
         from ..entities import mobs as M
         self.spawn_timer -= dt
+        if getattr(self, "remote_mob_mode", False):
+            return
         if self.spawn_timer <= 0 and len([m for m in self.mobs if m.hostile]) < S.MAX_ENEMIES_CAVE:
             self.spawn_timer = 9.0 + self.rng.random() * 6
             kinds, weights = M.cave_table(day)

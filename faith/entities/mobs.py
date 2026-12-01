@@ -9,6 +9,7 @@ from .projectile import Projectile
 from ..world import terrain as T
 
 _rng = random.Random()
+_mob_seq = 0
 TS = S.TILE
 
 
@@ -135,10 +136,17 @@ def _red(surf):
 
 
 class Mob:
-    def __init__(self, kind, x, y):
+    def __init__(self, kind, x, y, net_id=None):
+        global _mob_seq
+        _mob_seq += 1
+        self.net_id = net_id or f"m{_mob_seq}"
+        self.remote_managed = False
         self.kind = kind
         self.sp = SPECIES[kind]
         self.x, self.y = float(x), float(y)
+        self._net_tx, self._net_ty = self.x, self.y
+        self._net_vx, self._net_vy = 0.0, 0.0
+        self._net_age = 0.0
         self.hp = self.max_hp = float(self.sp["hp"])
         self.hostile = bool(self.sp["hostile"])
         self.vx = self.vy = 0.0
@@ -214,8 +222,19 @@ class Mob:
         return False
 
     # ── combate ───────────────────────────────────────────────────────────
-    def hurt(self, dmg, ang, level, player=None, knock=1.0):
+    def hurt(self, dmg, ang, level, player=None, knock=1.0, from_remote=False):
         if self.dying:
+            return False
+        if self.remote_managed and not from_remote:
+            self.flash = 0.14
+            self.hit_t = 3.0
+            bx, by = self.body_pos()
+            level.fx.chips(bx, by, "bone" if self.hostile and self.kind != "wolf" else "blood", 7)
+            level.fx.text(bx, by - 26, str(int(round(dmg))), (255, 235, 150) if dmg < 20 else (255, 150, 90))
+            audio.play("hit", 0.7)
+            cb = getattr(level, "on_mob_hit_cb", None)
+            if callable(cb):
+                cb(self.net_id, dmg, ang, knock)
             return False
         self.hp -= dmg
         self.flash = 0.14
@@ -262,6 +281,16 @@ class Mob:
             self.death_t += dt
             if self.death_t > 1.3:
                 self.remove = True
+            return
+        if self.remote_managed:
+            if self._net_age < 0.35:
+                self._net_tx += self._net_vx * dt
+                self._net_ty += self._net_vy * dt
+                self._net_age += dt
+            k = 1.0 - math.exp(-dt * 18.0)
+            self.x += (self._net_tx - self.x) * k
+            self.y += (self._net_ty - self.y) * k
+            self.state = "chase" if math.hypot(self._net_vx, self._net_vy) > 6.0 else "idle"
             return
         d = dist(self.x, self.y, player.x, player.y)
         if d > (1700 if level.outdoors else 99999):

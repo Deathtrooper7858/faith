@@ -30,7 +30,8 @@ class RealtimeClient:
         self._is_web = (sys.platform == "emscripten" or "pygbag" in sys.modules)
         self._closed = False
         self._inbox = queue.Queue(maxsize=150)
-        self._outbox = queue.Queue(maxsize=64)
+        self._ev_inbox = queue.Queue(maxsize=150)
+        self._outbox = queue.Queue(maxsize=96)
         self._thread = None
         self.connected = False
         self.joined = False
@@ -74,6 +75,9 @@ class RealtimeClient:
         return self.joined
 
     def send_pos(self, payload_dict):
+        self.send_event("pos", payload_dict)
+
+    def send_event(self, ev_name, payload_dict):
         if self._closed:
             return
         raw = json.dumps(payload_dict, separators=(",", ":"))
@@ -82,16 +86,40 @@ class RealtimeClient:
                 import platform
                 win = getattr(platform, "window", None)
                 if win:
-                    win.eval(f"window.__faithRtSend && window.__faithRtSend({json.dumps(raw)})")
+                    win.eval(f"window.__faithRtSendEvent && window.__faithRtSendEvent({json.dumps(ev_name)}, {json.dumps(raw)})")
             except Exception:
                 pass
         else:
             try:
                 if self._outbox.full():
                     self._outbox.get_nowait()
-                self._outbox.put_nowait(payload_dict)
+                self._outbox.put_nowait((ev_name, payload_dict))
             except Exception:
                 pass
+
+    def drain_events(self):
+        """Devuelve eventos broadcast distintos de 'pos': [{'ev': ..., 'data': ...}]."""
+        if self._closed:
+            return []
+        if self._is_web:
+            try:
+                import platform
+                win = getattr(platform, "window", None)
+                if win:
+                    raw = win.eval("window.__faithRtDrainEvents ? window.__faithRtDrainEvents() : '[]'")
+                    s = str(raw or "[]")
+                    if s and s != "[]":
+                        return json.loads(s)
+            except Exception:
+                pass
+            return []
+        out = []
+        while not self._ev_inbox.empty():
+            try:
+                out.append(self._ev_inbox.get_nowait())
+            except queue.Empty:
+                break
+        return out
 
     def drain(self):
         """Devuelve la lista de paquetes de posición recibidos desde el último frame."""
@@ -224,13 +252,13 @@ class RealtimeClient:
                 last_hb = time.time()
 
                 while not self._closed:
-                    # 1. Enviar posiciones pendientes
+                    # 1. Enviar mensajes pendientes
                     while not self._outbox.empty():
-                        p = self._outbox.get_nowait()
+                        ev_name, p = self._outbox.get_nowait()
                         self._send_frame(sock, json.dumps({
                             "topic": self.topic,
                             "event": "broadcast",
-                            "payload": {"type": "broadcast", "event": "pos", "payload": p},
+                            "payload": {"type": "broadcast", "event": ev_name, "payload": p},
                             "ref": str(ref),
                         }))
                         ref += 1
@@ -256,10 +284,16 @@ class RealtimeClient:
                                 self.joined = True
                             elif ev == "broadcast":
                                 pl = (msg.get("payload") or {})
-                                if pl.get("event") == "pos" and isinstance(pl.get("payload"), dict):
+                                bev = pl.get("event")
+                                bdata = pl.get("payload")
+                                if bev == "pos" and isinstance(bdata, dict):
                                     if self._inbox.full():
                                         self._inbox.get_nowait()
-                                    self._inbox.put_nowait(pl["payload"])
+                                    self._inbox.put_nowait(bdata)
+                                elif bev and bdata is not None:
+                                    if self._ev_inbox.full():
+                                        self._ev_inbox.get_nowait()
+                                    self._ev_inbox.put_nowait({"ev": bev, "data": bdata})
                     except (socket.timeout, ssl.SSLWantReadError):
                         pass
             except Exception:

@@ -409,13 +409,14 @@ function show_infobox() {
         delete window.__faithHttpMap[id];
         return JSON.stringify(slot);
     };
-    window.__faithRt = {ws: null, topic: "", inbox: [], hb: null, ref: 1, open: false, joined: false};
+    window.__faithRt = {ws: null, topic: "", inbox: [], evInbox: [], hb: null, ref: 1, open: false, joined: false};
     window.__faithRtConnect = function(wsUrl, topic, accessToken) {
         try {
             window.__faithRtClose();
             var rt = window.__faithRt;
             rt.topic = topic;
             rt.inbox = [];
+            rt.evInbox = [];
             rt.open = false;
             rt.joined = false;
             var ws = new WebSocket(wsUrl);
@@ -441,9 +442,15 @@ function show_infobox() {
                     var msg = JSON.parse(ev.data);
                     if (msg && msg.event === "phx_reply" && msg.topic === rt.topic && msg.payload && msg.payload.status === "ok") {
                         rt.joined = true;
-                    } else if (msg && msg.event === "broadcast" && msg.payload && msg.payload.event === "pos" && msg.payload.payload) {
-                        rt.inbox.push(msg.payload.payload);
-                        if (rt.inbox.length > 120) rt.inbox.shift();
+                    } else if (msg && msg.event === "broadcast" && msg.payload && msg.payload.payload) {
+                        var bev = msg.payload.event;
+                        if (bev === "pos") {
+                            rt.inbox.push(msg.payload.payload);
+                            if (rt.inbox.length > 120) rt.inbox.shift();
+                        } else if (bev) {
+                            rt.evInbox.push({ev: bev, data: msg.payload.payload});
+                            if (rt.evInbox.length > 120) rt.evInbox.shift();
+                        }
                     }
                 } catch (e) {}
             };
@@ -453,13 +460,16 @@ function show_infobox() {
     };
     window.__faithRtJoined = function() { return !!(window.__faithRt && window.__faithRt.joined); };
     window.__faithRtSend = function(payloadJson) {
+        return window.__faithRtSendEvent("pos", payloadJson);
+    };
+    window.__faithRtSendEvent = function(evName, payloadJson) {
         var rt = window.__faithRt;
         if (!rt.ws || rt.ws.readyState !== 1) return false;
         try {
             rt.ws.send(JSON.stringify({
                 topic: rt.topic,
                 event: "broadcast",
-                payload: {type: "broadcast", event: "pos", payload: JSON.parse(payloadJson)},
+                payload: {type: "broadcast", event: evName, payload: JSON.parse(payloadJson)},
                 ref: String(rt.ref++)
             }));
             return true;
@@ -472,12 +482,21 @@ function show_infobox() {
         rt.inbox = [];
         return out;
     };
+    window.__faithRtDrainEvents = function() {
+        var rt = window.__faithRt;
+        if (!rt.evInbox.length) return "[]";
+        var out = JSON.stringify(rt.evInbox);
+        rt.evInbox = [];
+        return out;
+    };
     window.__faithRtClose = function() {
         var rt = window.__faithRt;
         if (rt.hb) { clearInterval(rt.hb); rt.hb = null; }
         if (rt.ws) { try { rt.ws.close(); } catch (e) {} rt.ws = null; }
         rt.open = false;
+        rt.joined = false;
         rt.inbox = [];
+        rt.evInbox = [];
     };
     window.__faithGetGamepads = function() {
         try {

@@ -772,6 +772,8 @@ class Game:
                 frac = (S.START_TIME_FRAC + target) % 1.0
                 add = ((S.START_TIME_FRAC + 0.02 - frac) % 1.0) * S.DAY_LENGTH_MS / 1000.0
                 self.elapsed += add
+                if self.mp_session:
+                    self.mp_session.broadcast_time(self.elapsed)
                 p.hp = min(S.MAX_HEALTH, p.hp + 40)
                 p.stamina = S.MAX_STAMINA
                 p.food = max(10.0, p.food - 12)
@@ -1172,7 +1174,7 @@ class Game:
             if not buttons[0]:
                 self._click_consumed = False
         snow = (not self.level.is_cave) and self.overworld.biome(p.x, p.y) == "snow"
-        self.weather.update(dt, self.level.outdoors, snow)
+        self.weather.update(dt, self.level.outdoors, snow, elapsed=self.elapsed, seed=self.seed)
         dark = self.level_darkness()
         self.level.update(dt, p, dark, self.day)
         if not self.level.is_cave:
