@@ -94,7 +94,7 @@ class Title:
             b.draw(surf)
         tip = TIPS[int(self.t / 6) % len(TIPS)]
         W.text(surf, tip, (cx, S.SCREEN_H - 42), 22, S.C_DIM, "midbottom")
-        W.text(surf, "v2.0 · Cross-Play", (S.SCREEN_W - 14, S.SCREEN_H - 10), 20, (120, 128, 160), "bottomright")
+        W.text(surf, "v3.0 · Cross-Play", (S.SCREEN_W - 14, S.SCREEN_H - 10), 20, (120, 128, 160), "bottomright")
 
 
 class Pause:

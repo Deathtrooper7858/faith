@@ -22,7 +22,7 @@ source.include_dirs = assets, faith
 source.exclude_dirs = tests, docs, bin, .git, .github, dist, build, saves
 
 # (str) Application versioning
-version = 2.0.0
+version = 3.0.0
 
 # (list) Application requirements (usar 'pygame' para activar la receta oficial de SDL2 de p4a)
 requirements = python3,pygame
