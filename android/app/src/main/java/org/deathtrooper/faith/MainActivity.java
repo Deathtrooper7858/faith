@@ -125,10 +125,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         InputDevice dev = event.getDevice();
-        if (isRealGamepad(dev)) {
-            int src = event.getSource();
+        int keyCode = event.getKeyCode();
+        int src = event.getSource();
+        boolean isGpBtn = KeyEvent.isGamepadButton(keyCode);
+        boolean isGpSrc = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (src & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+        if (isRealGamepad(dev) || (dev != null && !dev.isVirtual() && (isGpBtn || isGpSrc))) {
             boolean allowBack = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
-            int btn = mapKeyCodeToBtn(event.getKeyCode(), allowBack);
+            int btn = mapKeyCodeToBtn(keyCode, allowBack);
             if (btn >= 0) {
                 gpDeviceId = dev.getId();
                 gpName = dev.getName();
@@ -189,6 +194,41 @@ public class MainActivity extends BridgeActivity {
             e.printStackTrace();
         }
         hideSystemUI();
+        configureWebView();
+    }
+
+    private void configureWebView() {
+        try {
+            if (getBridge() == null) return;
+            WebView webView = getBridge().getWebView();
+            if (webView != null) {
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setMediaPlaybackRequiresUserGesture(false);
+                settings.setDomStorageEnabled(true);
+                settings.setDatabaseEnabled(true);
+                settings.setAllowFileAccess(true);
+                settings.setAllowContentAccess(true);
+                settings.setRenderPriority(WebSettings.RenderPriority.HIGH);
+                settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                webView.setVerticalScrollBarEnabled(false);
+                webView.setHorizontalScrollBarEnabled(false);
+                webView.setBackgroundColor(0xFF0C0D14);
+                webView.setFocusable(true);
+                webView.setFocusableInTouchMode(true);
+                webView.requestFocus();
+                webView.addJavascriptInterface(new FaithGamepadBridge(), "FaithNativeGamepad");
+
+                String ua = settings.getUserAgentString();
+                if (ua != null && !ua.contains("FaithAPK")) {
+                    settings.setUserAgentString(ua + " FaithAPK/1.0");
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @Override
@@ -226,39 +266,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStart() {
         super.onStart();
-        try {
-            WebView webView = getBridge().getWebView();
-            if (webView != null) {
-                WebSettings settings = webView.getSettings();
-                settings.setJavaScriptEnabled(true);
-                settings.setMediaPlaybackRequiresUserGesture(false);
-                settings.setDomStorageEnabled(true);
-                settings.setDatabaseEnabled(true);
-                settings.setAllowFileAccess(true);
-                settings.setAllowContentAccess(true);
-                settings.setRenderPriority(WebSettings.RenderPriority.HIGH);
-                settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-                webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-                webView.setVerticalScrollBarEnabled(false);
-                webView.setHorizontalScrollBarEnabled(false);
-                webView.setBackgroundColor(0xFF0C0D14);
-                webView.addJavascriptInterface(new FaithGamepadBridge(), "FaithNativeGamepad");
-
-                String ua = settings.getUserAgentString();
-                if (ua != null && !ua.contains("FaithAPK")) {
-                    settings.setUserAgentString(ua + " FaithAPK/1.0");
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        configureWebView();
         hideSystemUI();
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        configureWebView();
         hideSystemUI();
     }
 }

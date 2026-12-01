@@ -111,8 +111,9 @@ class GamepadManager:
                 fn = getattr(win, "__faithGetGamepads", None)
                 if callable(fn):
                     raw = fn()
-            if isinstance(raw, str) and raw and raw != "[]":
-                return json.loads(raw)
+            s = str(raw or "")
+            if s and s != "[]":
+                return json.loads(s)
         except Exception:
             pass
         return []
