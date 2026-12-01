@@ -75,13 +75,14 @@ class RemotePlayer:
         if self._pkt_age < 0.35:
             self.tx += self.vx * dt
             self.ty += self.vy * dt
-            self._pkt_age += dt
+        self._pkt_age = min(10.0, self._pkt_age + dt)
         k = 1.0 - math.exp(-dt * 20.0)
         dx = self.tx - self.x
         dy = self.ty - self.y
         self.x += dx * k
         self.y += dy * k
-        if self.moving or abs(dx) > 0.8 or abs(dy) > 0.8:
+        self.moving = (abs(dx) > 0.6 or abs(dy) > 0.6 or (self._pkt_age < 0.35 and math.hypot(self.vx, self.vy) > 4.0))
+        if self.moving:
             self.anim_t += dt
 
     def draw(self, surf, cx, cy):
@@ -602,7 +603,7 @@ class MultiplayerSession:
                 rt_payload["swinging"], rt_payload["held_item"],
                 rt_payload["hp"], rt_payload["dead"], rt_payload["level_loc"],
             )
-            if rt_sig != self._rt_last_sig or self._rt_hb >= 0.8:
+            if (rt_sig != self._rt_last_sig or self._rt_hb >= 0.8) and self.realtime.is_joined():
                 self._rt_last_sig = rt_sig
                 self._rt_hb = 0.0
                 self.realtime.send_pos(rt_payload)

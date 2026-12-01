@@ -8,10 +8,13 @@ import urllib.request
 from pathlib import Path
 
 BASE_URL = "https://pygame-web.github.io/archives/0.9/"
+REPO_BASE_URL = "https://pygame-web.github.io/archives/repo/"
 CORE_FILES = [
     "pythons.js",
+    "cpythonrc.py",
     "browserfs.min.js",
     "empty.html",
+    "empty.ogg",
     "cpython312/main.js",
     "cpython312/main.wasm",
     "cpython312/main.data",
@@ -45,21 +48,30 @@ def bundle_offline(web_dir: str = "build/web") -> bool:
         if not _download(BASE_URL + rel, cdn_dir / rel):
             ok = False
 
-    # Check if repodata.json exists for cp312 packages and cache pygame/numpy/pillow wheels if listed
-    for idx_rel in ("repo/index-090-cp312.json", "repo/repodata.json", "cpython312/repodata.json"):
-        idx_dest = cdn_dir / idx_rel
-        if _download(BASE_URL + idx_rel, idx_dest):
+    # Patch cpythonrc.py so package index URLs point to local ./pygbag_cdn/repo/
+    rc_file = cdn_dir / "cpythonrc.py"
+    if rc_file.exists():
+        rc_txt = rc_file.read_text(encoding="utf-8", errors="ignore")
+        rc_txt = rc_txt.replace("https://pygame-web.github.io/archives/repo/", "./pygbag_cdn/repo/")
+        rc_txt = rc_txt.replace("https://pygame-web.github.io/archives/0.9/", "./pygbag_cdn/")
+        rc_file.write_text(rc_txt, encoding="utf-8")
+
+    # Cache repo index and required wheels (pygame, numpy, pillow) from /archives/repo/
+    for idx_name in ("index-090-cp312.json", "repodata.json"):
+        idx_dest = cdn_dir / "repo" / idx_name
+        if _download(REPO_BASE_URL + idx_name, idx_dest):
             try:
                 data = json.loads(idx_dest.read_text(encoding="utf-8"))
                 raw_txt = json.dumps(data)
                 for whl in set(re.findall(r'[a-zA-Z0-9_./-]+\.whl', raw_txt)):
-                    if any(pkg in whl.lower() for pkg in ("pygame", "numpy", "pillow")):
+                    name_low = whl.lower()
+                    if any(pkg in name_low for pkg in ("pygame_ce", "pygame-ce", "numpy", "pillow")):
                         whl_rel = whl.lstrip("/")
-                        if not whl_rel.startswith("repo/"):
-                            whl_rel = "repo/" + whl_rel
-                        _download(BASE_URL + whl_rel, cdn_dir / whl_rel)
+                        if whl_rel.startswith("repo/"):
+                            whl_rel = whl_rel[5:]
+                        _download(REPO_BASE_URL + whl_rel, cdn_dir / "repo" / whl_rel)
             except Exception as exc:
-                print(f"Warning: could not parse {idx_rel}: {exc}")
+                print(f"Warning: could not parse {idx_name}: {exc}")
 
     return ok
 

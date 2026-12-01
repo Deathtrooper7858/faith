@@ -81,6 +81,18 @@ class TestSupabaseLive(unittest.TestCase):
         finally:
             client.close()
 
+    def test_remote_player_rest_fallback_unfreezes(self):
+        from faith.net.sync import RemotePlayer
+        rp = RemotePlayer({"player_id": "p2", "nickname": "Ally", "x": 100.0, "y": 100.0})
+        rp.apply_snapshot({"x": 100.0, "y": 100.0, "vx": 0.0, "vy": 0.0})
+        for _ in range(90):
+            rp.update(1 / 60.0)
+        self.assertGreaterEqual(rp._pkt_age, 1.2)
+        rp.apply_snapshot({"x": 220.0, "y": 140.0, "vx": 0.0, "vy": 0.0})
+        for _ in range(30):
+            rp.update(1 / 60.0)
+        self.assertGreater(rp.x, 200.0)
+
 
 if __name__ == "__main__":
     unittest.main()
