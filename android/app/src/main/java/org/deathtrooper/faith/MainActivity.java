@@ -26,12 +26,24 @@ public class MainActivity extends BridgeActivity {
     private boolean isRealGamepad(InputDevice dev) {
         if (dev == null || dev.isVirtual()) return false;
         int src = dev.getSources();
+        if ((src & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN
+                || (src & InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS
+                || (src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            return false;
+        }
         boolean hasGp = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
-        boolean hasJoy = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         if (hasGp) return true;
+        boolean hasJoy = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         if (hasJoy) {
-            return dev.getMotionRange(MotionEvent.AXIS_X) != null
+            boolean hasAxes = dev.getMotionRange(MotionEvent.AXIS_X) != null
                     && dev.getMotionRange(MotionEvent.AXIS_Y) != null;
+            if (!hasAxes) return false;
+            try {
+                boolean[] keys = dev.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_DPAD_CENTER);
+                return keys[0] || keys[1] || keys[2];
+            } catch (Exception ignored) {
+                return true;
+            }
         }
         return false;
     }

@@ -299,6 +299,24 @@ class TestMobileOverlaysAndGamepad(unittest.TestCase):
         self.assertIn("Sin conexión a internet", msg)
         self.assertIn("solitario", msg)
 
+    def test_hud_pointer_buttons_open_menus(self):
+        import pygame
+        g = self._make_game()
+        g.touch.enabled = False
+        btns = dict((bid, rect) for bid, _lbl, rect in g.hud.quick_buttons(g))
+        self.assertIn("inv", btns)
+        self.assertIn("quests", btns)
+        # Clic con puntero en Mochila
+        g.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": btns["inv"].center, "button": 1}))
+        self.assertTrue(g.inv_ui.open)
+        g.inv_ui.open = False
+        # Clic con cursor virtual de mando en Misiones
+        g.gp_cursor_active = True
+        g.gp_cursor = [float(btns["quests"].centerx), float(btns["quests"].centery)]
+        g.gamepad.just_pressed = {"attack"}
+        self.assertTrue(g._update_gamepad_pointer(0.016))
+        self.assertTrue(g.quest_ui.open)
+
 
 if __name__ == "__main__":
     unittest.main()

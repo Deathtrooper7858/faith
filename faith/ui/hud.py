@@ -139,10 +139,73 @@ class HUD:
             W.text(surf, f"X:{tx}  Y:{ty}", (224, 21), 17, S.C_GOLD)
             W.text(surf, bname, (224, 41), 14, S.C_DIM)
         self.minimap.draw(surf, game.level, p, (S.SCREEN_W - 236, 20), game.level.t)
+        self._draw_quick_buttons(surf, game)
         self.toasts.draw(surf)
         self._prompt(surf, game)
         self._banner(surf)
         self._enemy_alert(surf, game)
+
+    def quick_buttons(self, game):
+        """Botones clicables en el HUD para abrir Mochila, Misiones, Mapa, Opciones, Pausa y Chat con el puntero."""
+        if getattr(game, "touch", None) and game.touch.enabled:
+            return []
+        specs = [
+            ("inv", "Mochila"),
+            ("quests", "Misiones"),
+            ("map", "Mapa"),
+            ("options", "Opciones"),
+            ("pause", "Pausa"),
+        ]
+        if getattr(game, "mp_session", None):
+            specs.append(("chat", "Chat"))
+        bw, bh, gap = 82, 26, 6
+        start_x = S.SCREEN_W - 236 - (len(specs) * (bw + gap)) - 10
+        y = 20
+        out = []
+        for i, (bid, lbl) in enumerate(specs):
+            out.append((bid, lbl, pygame.Rect(start_x + i * (bw + gap), y, bw, bh)))
+        return out
+
+    def _draw_quick_buttons(self, surf, game):
+        btns = self.quick_buttons(game)
+        if not btns:
+            return
+        m = pygame.mouse.get_pos()
+        if getattr(game, "gp_cursor_active", False) and getattr(getattr(game, "gamepad", None), "connected_name", ""):
+            m = (int(game.gp_cursor[0]), int(game.gp_cursor[1]))
+        for _bid, lbl, rect in btns:
+            hov = rect.collidepoint(m)
+            edge = S.C_GOLD if hov else (90, 100, 138)
+            fill = (42, 48, 72) if hov else (18, 22, 34)
+            W.panel(surf, rect, 205, 7, edge, fill, shadow=False)
+            W.text(surf, lbl, rect.center, 15, S.C_GOLD if hov else S.C_TEXT, "center")
+
+    def handle_hud_click(self, pos, game):
+        """Permite abrir Mochila, Misiones, Mapa, Opciones, Pausa o Chat al hacer clic con ratón/mando/táctil."""
+        for bid, _lbl, rect in self.quick_buttons(game):
+            if rect.inflate(8, 10).collidepoint(pos):
+                if bid == "inv":
+                    game.inv_ui.show(game)
+                elif bid == "quests":
+                    game.quest_ui.toggle()
+                elif bid == "map":
+                    game.world_map.toggle()
+                elif bid == "options":
+                    game.show_controls = True
+                elif bid == "pause":
+                    game.state = "paused"
+                elif bid == "chat" and game.mp_session:
+                    game.chat_ui.toggle_or_prompt(game.mp_session)
+                return True
+        # Clic directo en el minimapa abre el mapa del mundo
+        if pygame.Rect(S.SCREEN_W - 236, 20, 219, 219).collidepoint(pos):
+            game.world_map.toggle()
+            return True
+        # Clic directo en el panel de misiones activas abre el diario de misiones
+        if getattr(game, "quests", None) and pygame.Rect(S.SCREEN_W - 266, 246, 250, 96).collidepoint(pos):
+            game.quest_ui.toggle()
+            return True
+        return False
 
     def _vignette(self, surf, p, game):
         frac = p.hp / S.MAX_HEALTH

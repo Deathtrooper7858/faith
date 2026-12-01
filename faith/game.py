@@ -909,6 +909,17 @@ class Game:
         if self.touch.handle_event(e, self):
             return
 
+        # 4b. Clic con puntero (ratón o cursor del mando) en botones rápidos del HUD, minimapa o misiones
+        hud_pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            hud_pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            hud_pos = finger_pos(e)
+        if hud_pos and self.hud.handle_hud_click(hud_pos, self):
+            self._click_consumed = True
+            audio.play("click", 0.4)
+            return
+
         # 5. Teclado y controles de escritorio
         if e.type == pygame.KEYDOWN:
             k = e.key
@@ -1007,6 +1018,18 @@ class Game:
             self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": pos, "button": btn, "gp_synth": True}))
             self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, {"pos": pos, "button": btn, "gp_synth": True}))
             return True
+        if not in_menu and self.state == "play" and self.gp_cursor_active and ("attack" in gp.just_pressed):
+            pos = (int(self.gp_cursor[0]), int(self.gp_cursor[1]))
+            if self.hud.handle_hud_click(pos, self):
+                audio.play("click", 0.4)
+                return True
+            if self.touch.enabled and self.touch._on_touch_down(-2, pos, self):
+                return True
+            for i in range(S.HOTBAR_SLOTS):
+                if hotbar_rect(i).inflate(10, 14).collidepoint(pos):
+                    self.player.inv.select(i)
+                    audio.play("click", 0.3)
+                    return True
         if in_menu and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
             if self.show_controls:
                 if self.options_ui and self.options_ui.listening_action:
