@@ -8,6 +8,7 @@ from .. import assets, items, settings as S
 from ..entities.drops import ItemDrop
 from ..ui import widgets as W
 from ..world.structures import Structure
+from .realtime import RealtimeClient
 from .supabase_client import SupabaseRestClient
 
 
@@ -29,6 +30,9 @@ class RemotePlayer:
         self.y = float(data.get("y", 0.0))
         self.tx = self.x
         self.ty = self.y
+        self.vx = float(data.get("vx", 0.0))
+        self.vy = float(data.get("vy", 0.0))
+        self._pkt_age = 9.9
         self.fx = float(data.get("facing_x", 0.0))
         self.fy = float(data.get("facing_y", 1.0))
         self.level_loc = str(data.get("level_loc") or "overworld")
@@ -48,7 +52,10 @@ class RemotePlayer:
         self.nickname = str(data.get("nickname") or self.nickname)[:18]
         nx = float(data.get("x", self.tx))
         ny = float(data.get("y", self.ty))
-        self.moving = math.hypot(nx - self.tx, ny - self.ty) > 1.5
+        self.vx = float(data.get("vx", 0.0))
+        self.vy = float(data.get("vy", 0.0))
+        self._pkt_age = 0.0
+        self.moving = (math.hypot(self.vx, self.vy) > 4.0) or (math.hypot(nx - self.tx, ny - self.ty) > 1.5)
         self.tx = nx
         self.ty = ny
         # Teletransporte instantáneo si está muy lejos (ej. cambio de nivel/reaparición)
@@ -64,7 +71,12 @@ class RemotePlayer:
         self.dead = bool(data.get("dead", False))
 
     def update(self, dt):
-        k = 1.0 - math.exp(-dt * 14.0)
+        # Predicción de movimiento (dead reckoning) + suavizado a 60 FPS
+        if self._pkt_age < 0.35:
+            self.tx += self.vx * dt
+            self.ty += self.vy * dt
+            self._pkt_age += dt
+        k = 1.0 - math.exp(-dt * 20.0)
         dx = self.tx - self.x
         dy = self.ty - self.y
         self.x += dx * k
@@ -111,7 +123,8 @@ class RemotePlayer:
 class MultiplayerSession:
     """Coordina la sincronización delta no bloqueante con Supabase."""
 
-    PLAYER_SYNC_INTERVAL = 0.22
+    REALTIME_SEND_INTERVAL = 0.055
+    PLAYER_SYNC_INTERVAL = 2.00
     WORLD_POLL_INTERVAL = 2.50
     CHAT_POLL_INTERVAL = 2.00
     DELTA_CHECK_INTERVAL = 0.50
@@ -145,6 +158,11 @@ class MultiplayerSession:
         self._last_sent_sig = None
         self._heartbeat_t = 0.0
         self._delta_future = None
+        self.realtime = RealtimeClient(client.url, client.key, self.room_id)
+        self._rt_timer = 0.0
+        self._rt_prev_pos = None
+        self._rt_last_sig = None
+        self._rt_hb = 0.0
 
         # Caché por nivel para enviar únicamente deltas
         self._synced_removed = {}   # loc -> set[(tx, ty)]
@@ -372,7 +390,46 @@ class MultiplayerSession:
         self._delta_future = self.client.submit(_worker)
 
     def update(self, dt, game):
-        # Interpolar jugadores remotos a 60 FPS
+        # 1. Recibir paquetes WebSocket en tiempo real (20 Hz -> 60 FPS sin lag)
+        for pkt in self.realtime.drain():
+            pid = str(pkt.get("player_id") or "")
+            if not pid or pid == self.player_id:
+                continue
+            rp = self.remote_players.get(pid)
+            if rp is None:
+                self.remote_players[pid] = RemotePlayer(pkt)
+            else:
+                rp.apply_snapshot(pkt)
+
+        # 2. Enviar posición + velocidad por WebSocket Realtime (~18 Hz)
+        self._rt_timer -= dt
+        self._rt_hb += dt
+        if self._rt_timer <= 0 and game.player:
+            step_t = max(0.016, self.REALTIME_SEND_INTERVAL - self._rt_timer)
+            self._rt_timer = self.REALTIME_SEND_INTERVAL
+            p = game.player
+            if self._rt_prev_pos is None:
+                vx, vy = 0.0, 0.0
+            else:
+                vx = round((p.x - self._rt_prev_pos[0]) / step_t, 1)
+                vy = round((p.y - self._rt_prev_pos[1]) / step_t, 1)
+            self._rt_prev_pos = (p.x, p.y)
+            rt_payload = self._serialize_player(game)
+            rt_payload["vx"] = vx
+            rt_payload["vy"] = vy
+            rt_sig = (
+                int(rt_payload["x"]), int(rt_payload["y"]),
+                int(vx), int(vy),
+                rt_payload["facing_x"], rt_payload["facing_y"],
+                rt_payload["swinging"], rt_payload["held_item"],
+                rt_payload["hp"], rt_payload["dead"], rt_payload["level_loc"],
+            )
+            if rt_sig != self._rt_last_sig or self._rt_hb >= 0.8:
+                self._rt_last_sig = rt_sig
+                self._rt_hb = 0.0
+                self.realtime.send_pos(rt_payload)
+
+        # 3. Interpolar jugadores remotos a 60 FPS
         for rp in self.remote_players.values():
             rp.update(dt)
 
@@ -389,7 +446,7 @@ class MultiplayerSession:
                     rp = self.remote_players.get(pid)
                     if rp is None:
                         self.remote_players[pid] = RemotePlayer(row)
-                    else:
+                    elif rp._pkt_age >= 1.2:
                         rp.apply_snapshot(row)
                 for pid in list(self.remote_players.keys()):
                     if pid not in active_ids:
@@ -536,6 +593,10 @@ class MultiplayerSession:
 
     def save_and_leave(self, game):
         """Guarda el estado final del jugador/sala y lo marca desconectado."""
+        try:
+            self.realtime.close()
+        except Exception:
+            pass
         try:
             if game.player:
                 self.client.upsert_player(self.room_id, self._serialize_player(game))
