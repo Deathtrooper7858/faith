@@ -177,13 +177,11 @@ function show_infobox() {
     <title>Faith of Surviving</title>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="viewport" content="height=device-height, initial-scale=1.0">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes"/>
 
 
-    <link rel="icon" type="image/png" href="/assets/icon.png?v=3" sizes="16x16">
+    <link rel="icon" type="image/png" href="favicon.png?v=3" sizes="16x16">
 
     <style>
         #status {
@@ -287,7 +285,7 @@ function show_infobox() {
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Faith of Surviving" />
-    <link rel="apple-touch-icon" href="/assets/icon.png" />
+    <link rel="apple-touch-icon" href="favicon.png" />
     <style>
     html, body, canvas {
         width: 100% !important;
@@ -362,8 +360,8 @@ function show_infobox() {
             var dw = 1280 * scale, dh = 720 * scale;
             var ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
             var gx = (pt.clientX - ox) / scale, gy = (pt.clientY - oy) / scale;
-            // Botón Pant. Comp en OptionsControlsOverlay: x=894, y=125, w=158, h=34
-            if (gx >= 886 && gx <= 1060 && gy >= 118 && gy <= 166) {
+            // Botón Pant. Comp en OptionsControlsOverlay: x=886, y=127, w=166, h=44
+            if (gx >= 886 && gx <= 1052 && gy >= 127 && gy <= 171) {
                 if (Date.now() - window.__faithFsHandledAt > 350) {
                     window.__faithFsHandledAt = Date.now();
                     window.__faithToggleFullscreen();
@@ -514,9 +512,26 @@ function show_infobox() {
                 for (var b = 0; b < p.buttons.length; b++) {
                     btns.push(p.buttons[b] ? (p.buttons[b].pressed ? 1 : (p.buttons[b].value > 0.45 ? 1 : 0)) : 0);
                 }
+                while (btns.length < 16) btns.push(0);
                 var axes = [];
                 for (var a = 0; a < p.axes.length; a++) {
                     axes.push(Number(p.axes[a].toFixed(3)));
+                }
+                if (p.mapping !== "standard" && axes.length >= 10) {
+                    var hat = axes[9];
+                    if (hat >= -1.05 && hat <= 1.05) {
+                        var deg = Math.round(((hat + 1.0) / 2.0) * 7.0);
+                        if (hat < -0.95 || (deg >= 0 && deg <= 7)) {
+                            if (Math.abs(hat - (-1.0)) < 0.12) btns[12] = 1;
+                            else if (Math.abs(hat - (-0.714)) < 0.12) { btns[12] = 1; btns[15] = 1; }
+                            else if (Math.abs(hat - (-0.428)) < 0.12) btns[15] = 1;
+                            else if (Math.abs(hat - (-0.142)) < 0.12) { btns[13] = 1; btns[15] = 1; }
+                            else if (Math.abs(hat - (0.142)) < 0.12) btns[13] = 1;
+                            else if (Math.abs(hat - (0.428)) < 0.12) { btns[13] = 1; btns[14] = 1; }
+                            else if (Math.abs(hat - (0.714)) < 0.12) btns[14] = 1;
+                            else if (Math.abs(hat - (1.0)) < 0.12) { btns[12] = 1; btns[14] = 1; }
+                        }
+                    }
                 }
                 out.push({index: p.index, id: p.id || "Gamepad", axes: axes, buttons: btns});
             }
