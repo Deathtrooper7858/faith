@@ -409,22 +409,25 @@ function show_infobox() {
         delete window.__faithHttpMap[id];
         return JSON.stringify(slot);
     };
-    window.__faithRt = {ws: null, topic: "", inbox: [], hb: null, ref: 1, open: false};
-    window.__faithRtConnect = function(wsUrl, topic) {
+    window.__faithRt = {ws: null, topic: "", inbox: [], hb: null, ref: 1, open: false, joined: false};
+    window.__faithRtConnect = function(wsUrl, topic, accessToken) {
         try {
             window.__faithRtClose();
             var rt = window.__faithRt;
             rt.topic = topic;
             rt.inbox = [];
             rt.open = false;
+            rt.joined = false;
             var ws = new WebSocket(wsUrl);
             rt.ws = ws;
             ws.onopen = function() {
                 rt.open = true;
+                var pl = {config: {broadcast: {self: false, ack: false}}};
+                if (accessToken) pl.access_token = accessToken;
                 ws.send(JSON.stringify({
                     topic: topic,
                     event: "phx_join",
-                    payload: {config: {broadcast: {self: false}}},
+                    payload: pl,
                     ref: String(rt.ref++)
                 }));
                 rt.hb = setInterval(function() {
@@ -436,16 +439,19 @@ function show_infobox() {
             ws.onmessage = function(ev) {
                 try {
                     var msg = JSON.parse(ev.data);
-                    if (msg && msg.event === "broadcast" && msg.payload && msg.payload.event === "pos" && msg.payload.payload) {
+                    if (msg && msg.event === "phx_reply" && msg.topic === rt.topic && msg.payload && msg.payload.status === "ok") {
+                        rt.joined = true;
+                    } else if (msg && msg.event === "broadcast" && msg.payload && msg.payload.event === "pos" && msg.payload.payload) {
                         rt.inbox.push(msg.payload.payload);
                         if (rt.inbox.length > 120) rt.inbox.shift();
                     }
                 } catch (e) {}
             };
-            ws.onclose = function() { rt.open = false; };
-            ws.onerror = function() { rt.open = false; };
+            ws.onclose = function() { rt.open = false; rt.joined = false; };
+            ws.onerror = function() { rt.open = false; rt.joined = false; };
         } catch (err) {}
     };
+    window.__faithRtJoined = function() { return !!(window.__faithRt && window.__faithRt.joined); };
     window.__faithRtSend = function(payloadJson) {
         var rt = window.__faithRt;
         if (!rt.ws || rt.ws.readyState !== 1) return false;

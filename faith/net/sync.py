@@ -123,8 +123,9 @@ class RemotePlayer:
 class MultiplayerSession:
     """Coordina la sincronización delta no bloqueante con Supabase."""
 
-    REALTIME_SEND_INTERVAL = 0.055
+    REALTIME_SEND_INTERVAL = 0.04
     PLAYER_SYNC_INTERVAL = 2.00
+    PLAYER_FALLBACK_INTERVAL = 0.28
     WORLD_POLL_INTERVAL = 2.50
     CHAT_POLL_INTERVAL = 2.00
     DELTA_CHECK_INTERVAL = 0.50
@@ -158,7 +159,7 @@ class MultiplayerSession:
         self._last_sent_sig = None
         self._heartbeat_t = 0.0
         self._delta_future = None
-        self.realtime = RealtimeClient(client.url, client.key, self.room_id)
+        self.realtime = RealtimeClient(client.url, client.key, self.room_id, access_token=getattr(client, "access_token", "") or "")
         self._rt_timer = 0.0
         self._rt_prev_pos = None
         self._rt_last_sig = None
@@ -216,13 +217,50 @@ class MultiplayerSession:
         # Registrar jugador como online inmediatamente
         self.client.upsert_player(self.room_id, self._serialize_player(game))
 
+    async def load_initial_state_async(self, game):
+        """Carga asíncrona del estado inicial en Web/APK para entrar al mundo al instante."""
+        try:
+            loc = level_loc_key(game.level)
+            rid = self.room_id
+            pid = self.player_id
+            import urllib.parse
+            rq = f"select=*&room_id=eq.{urllib.parse.quote(str(rid))}&player_id=eq.{urllib.parse.quote(str(pid))}&limit=1"
+            rows = (await self.client._request_async("GET", "room_players", rq)) or []
+            saved_player = rows[0] if rows else None
+            if saved_player and game.player:
+                p = game.player
+                p.x = float(saved_player.get("x", p.x))
+                p.y = float(saved_player.get("y", p.y))
+                p.hp = float(saved_player.get("hp", p.hp))
+                p.food = float(saved_player.get("hunger", p.food))
+                p.thirst = float(saved_player.get("thirst", p.thirst))
+                p.stamina = float(saved_player.get("stamina", p.stamina))
+                inv_data = saved_player.get("inventory")
+                if isinstance(inv_data, dict):
+                    p.inv.load_json(inv_data)
+            snap = await self.client.fetch_world_level_async(rid, loc)
+            self._apply_world_snapshot(game.level, loc, snap)
+            self._loaded_locs.add(loc)
+            await self.client.upsert_player_async(rid, self._serialize_player(game))
+        except Exception as ex:
+            self.last_error = str(ex)
+
     def ensure_level_loaded(self, level):
         """Descarga el estado compartido al entrar a una cueva o volver al exterior."""
         loc = level_loc_key(level)
         if loc in self._loaded_locs:
             return
         self._loaded_locs.add(loc)
-        self.client.submit(self._fetch_and_apply_async, level, loc)
+        if getattr(self.client, "_is_web", False):
+            async def _coro(lv=level, l=loc):
+                try:
+                    snap = await self.client.fetch_world_level_async(self.room_id, l)
+                    self._apply_world_snapshot(lv, l, snap)
+                except Exception as ex:
+                    self.last_error = str(ex)
+            self.client.submit(_coro)
+        else:
+            self.client.submit(self._fetch_and_apply_async, level, loc)
 
     def _fetch_and_apply_async(self, level, loc):
         try:
@@ -506,11 +544,12 @@ class MultiplayerSession:
             self._delta_timer = self.DELTA_CHECK_INTERVAL
             self._collect_and_push_deltas(game)
 
-        # Enviar posición del jugador (solo si cambió o cada 0.85s heartbeat) y consultar jugadores remotos
+        # Enviar posición del jugador por REST (2.0s si WebSocket activo, 0.28s fallback si no)
         self._player_timer -= dt
         self._heartbeat_t += dt
         if self._player_timer <= 0:
-            self._player_timer = self.PLAYER_SYNC_INTERVAL
+            rt_ok = self.realtime.is_joined()
+            self._player_timer = self.PLAYER_SYNC_INTERVAL if rt_ok else self.PLAYER_FALLBACK_INTERVAL
             if self._player_future is None or self._player_future.done():
                 payload = self._serialize_player(game)
                 sig = (

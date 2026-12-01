@@ -369,7 +369,10 @@ class Game:
             self.net_client, room, self.profile["player_id"], self.profile["nickname"]
         )
         self.mp_session.seed_initial_structs(self.overworld)
-        self.mp_session.load_initial_state(self)
+        if getattr(self.net_client, "_is_web", False):
+            self.net_client.submit(self.mp_session.load_initial_state_async, self)
+        else:
+            self.mp_session.load_initial_state(self)
         self._after_load(rebuild_settlements=False)
         code_txt = f"Código: {room.get('code', '')}"
         self.hud.show_banner(room.get("name", "Multijugador"), f"En línea · {code_txt}", 4.0)

@@ -21,9 +21,10 @@ except Exception:
 class RealtimeClient:
     """Conecta a Supabase Realtime Broadcast (wss://.../realtime/v1/websocket) sin dependencias externas."""
 
-    def __init__(self, base_url, api_key, room_id):
+    def __init__(self, base_url, api_key, room_id, access_token=""):
         self.base_url = (base_url or "").rstrip("/")
         self.api_key = api_key or ""
+        self.access_token = access_token or ""
         self.room_id = str(room_id)
         self.topic = f"realtime:room_{self.room_id}"
         self._is_web = (sys.platform == "emscripten" or "pygbag" in sys.modules)
@@ -32,6 +33,7 @@ class RealtimeClient:
         self._outbox = queue.Queue(maxsize=64)
         self._thread = None
         self.connected = False
+        self.joined = False
 
         if not self.base_url or not self.api_key:
             return
@@ -50,10 +52,26 @@ class RealtimeClient:
             import platform
             win = getattr(platform, "window", None)
             if win:
-                win.eval(f"window.__faithRtConnect && window.__faithRtConnect({json.dumps(self.ws_url)}, {json.dumps(self.topic)})")
+                win.eval(
+                    f"window.__faithRtConnect && window.__faithRtConnect({json.dumps(self.ws_url)}, "
+                    f"{json.dumps(self.topic)}, {json.dumps(self.access_token)})"
+                )
                 self.connected = True
         except Exception:
             pass
+
+    def is_joined(self):
+        if self._closed:
+            return False
+        if self._is_web:
+            try:
+                import platform
+                win = getattr(platform, "window", None)
+                if win:
+                    return bool(win.eval("Boolean(window.__faithRtJoined && window.__faithRtJoined())"))
+            except Exception:
+                return False
+        return self.joined
 
     def send_pos(self, payload_dict):
         if self._closed:
@@ -192,10 +210,13 @@ class RealtimeClient:
                     raise ConnectionError("WS upgrade failed")
 
                 self.connected = True
+                join_pl = {"config": {"broadcast": {"self": False, "ack": False}}}
+                if self.access_token:
+                    join_pl["access_token"] = self.access_token
                 self._send_frame(sock, json.dumps({
                     "topic": self.topic,
                     "event": "phx_join",
-                    "payload": {"config": {"broadcast": {"self": False}}},
+                    "payload": join_pl,
                     "ref": str(ref),
                 }))
                 ref += 1
@@ -230,7 +251,10 @@ class RealtimeClient:
                             continue
                         if op == 1 and data:
                             msg = json.loads(data.decode("utf-8", errors="replace"))
-                            if msg.get("event") == "broadcast":
+                            ev = msg.get("event")
+                            if ev == "phx_reply" and msg.get("topic") == self.topic and (msg.get("payload") or {}).get("status") == "ok":
+                                self.joined = True
+                            elif ev == "broadcast":
                                 pl = (msg.get("payload") or {})
                                 if pl.get("event") == "pos" and isinstance(pl.get("payload"), dict):
                                     if self._inbox.full():
