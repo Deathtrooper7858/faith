@@ -60,7 +60,8 @@ public class MainActivity extends BridgeActivity {
     private int mapKeyCodeToBtn(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_BUTTON_A: return 0;
-            case KeyEvent.KEYCODE_BUTTON_B: return 1;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BACK: return 1;
             case KeyEvent.KEYCODE_BUTTON_X: return 2;
             case KeyEvent.KEYCODE_BUTTON_Y: return 3;
             case KeyEvent.KEYCODE_BUTTON_L1: return 4;

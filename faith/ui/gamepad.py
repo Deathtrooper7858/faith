@@ -8,6 +8,8 @@ import pygame
 class GamepadManager:
     def __init__(self):
         self._joys = {}
+        self._ctrls = {}
+        self._ctrl_mod = None
         self._prev_buttons = set()
         self.held_actions = set()
         self.just_pressed = set()
@@ -22,6 +24,14 @@ class GamepadManager:
         try:
             if not pygame.joystick.get_init():
                 pygame.joystick.init()
+            if not self._is_web:
+                try:
+                    import pygame._sdl2.controller as sdl_ctrl
+                    if not sdl_ctrl.get_init():
+                        sdl_ctrl.init()
+                    self._ctrl_mod = sdl_ctrl
+                except Exception:
+                    self._ctrl_mod = None
             self._scan_pygame_joys()
         except Exception:
             pass
@@ -30,7 +40,16 @@ class GamepadManager:
         try:
             cnt = pygame.joystick.get_count()
             for i in range(cnt):
-                if i not in self._joys:
+                if self._ctrl_mod and i not in self._ctrls:
+                    try:
+                        if self._ctrl_mod.is_controller(i):
+                            c = self._ctrl_mod.Controller(i)
+                            c.init()
+                            self._ctrls[i] = c
+                            continue
+                    except Exception:
+                        pass
+                if i not in self._joys and i not in self._ctrls:
                     j = pygame.joystick.Joystick(i)
                     j.init()
                     self._joys[i] = j
@@ -39,18 +58,30 @@ class GamepadManager:
 
     def handle_event(self, e):
         """Gestiona conexión/desconexión en caliente por USB o Bluetooth."""
-        if not hasattr(pygame, "JOYDEVICEADDED"):
-            return
-        if e.type == pygame.JOYDEVICEADDED:
+        add_evs = tuple(ev for ev in (
+            getattr(pygame, "JOYDEVICEADDED", None),
+            getattr(pygame, "CONTROLLERDEVICEADDED", None),
+        ) if ev is not None)
+        rem_evs = tuple(ev for ev in (
+            getattr(pygame, "JOYDEVICEREMOVED", None),
+            getattr(pygame, "CONTROLLERDEVICEREMOVED", None),
+        ) if ev is not None)
+        if e.type in add_evs:
             self._scan_pygame_joys()
-        elif e.type == pygame.JOYDEVICEREMOVED:
+        elif e.type in rem_evs:
             iid = getattr(e, "instance_id", None)
+            for k in list(self._ctrls.keys()):
+                try:
+                    if self._ctrls[k].id == iid or not self._ctrls[k].attached():
+                        del self._ctrls[k]
+                except Exception:
+                    self._ctrls.pop(k, None)
             for k in list(self._joys.keys()):
                 try:
                     if self._joys[k].get_instance_id() == iid:
                         del self._joys[k]
                 except Exception:
-                    del self._joys[k]
+                    self._joys.pop(k, None)
 
     def _read_web_pads(self):
         if not self._is_web:
@@ -58,19 +89,60 @@ class GamepadManager:
         try:
             import platform
             win = getattr(platform, "window", None)
-            fn = getattr(win, "__faithGetGamepads", None) if win else None
-            if callable(fn):
-                raw = fn()
-                if isinstance(raw, str) and raw:
-                    return json.loads(raw)
+            if not win:
+                return []
+            raw = ""
+            try:
+                raw = win.eval("window.__faithGetGamepads ? window.__faithGetGamepads() : '[]'")
+            except Exception:
+                fn = getattr(win, "__faithGetGamepads", None)
+                if callable(fn):
+                    raw = fn()
+            if isinstance(raw, str) and raw and raw != "[]":
+                return json.loads(raw)
         except Exception:
             pass
         return []
 
     def _read_pygame_pads(self):
         pads = []
-        if not self._joys:
+        if not self._ctrls and not self._joys:
             self._scan_pygame_joys()
+        for idx, c in list(self._ctrls.items()):
+            try:
+                if not c.get_init() or not c.attached():
+                    continue
+                axes = [
+                    max(-1.0, min(1.0, c.get_axis(pygame.CONTROLLER_AXIS_LEFTX) / 32767.0)),
+                    max(-1.0, min(1.0, c.get_axis(pygame.CONTROLLER_AXIS_LEFTY) / 32767.0)),
+                    max(-1.0, min(1.0, c.get_axis(pygame.CONTROLLER_AXIS_RIGHTX) / 32767.0)),
+                    max(-1.0, min(1.0, c.get_axis(pygame.CONTROLLER_AXIS_RIGHTY) / 32767.0)),
+                ]
+                lt = c.get_axis(pygame.CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0
+                rt = c.get_axis(pygame.CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0
+                btns = [
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_A) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_B) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_X) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_Y) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_LEFTSHOULDER) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER) else 0,
+                    1 if lt > 0.4 else 0,
+                    1 if rt > 0.4 else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_BACK) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_START) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_LEFTSTICK) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_RIGHTSTICK) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_DPAD_UP) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_DPAD_DOWN) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_DPAD_LEFT) else 0,
+                    1 if c.get_button(pygame.CONTROLLER_BUTTON_DPAD_RIGHT) else 0,
+                ]
+                pads.append({"index": idx, "id": c.name or "Mando", "axes": axes, "buttons": btns})
+            except Exception:
+                pass
+        if pads:
+            return pads
         for idx, j in list(self._joys.items()):
             try:
                 if not j.get_init():
@@ -78,18 +150,18 @@ class GamepadManager:
                 n_ax = j.get_numaxes()
                 axes = [j.get_axis(a) for a in range(n_ax)]
                 n_bt = j.get_numbuttons()
-                btns = [1 if j.get_button(b) else 0 for b in range(n_bt)]
-                # Mapear gatillos analógicos (ejes 4 y 5 en SDL2) a botones 6 y 7 si hace falta
-                if len(btns) >= 8:
-                    if n_ax > 4 and axes[4] > 0.45:
-                        btns[6] = 1
-                    if n_ax > 5 and axes[5] > 0.45:
-                        btns[7] = 1
-                # Mapear D-pad hat(0) a botones 12-15 si existen
+                raw_btns = [1 if j.get_button(b) else 0 for b in range(n_bt)]
+                btns = list(raw_btns)
+                while len(btns) < 16:
+                    btns.append(0)
+                # En joysticks DirectInput/XInput sin SDL2 GameController, Back/Start suelen estar en 6/7
+                if n_bt <= 12 and len(raw_btns) >= 8:
+                    btns[8] = raw_btns[6]
+                    btns[9] = raw_btns[7]
+                    btns[6] = 1 if (n_ax > 4 and axes[4] > 0.45) else 0
+                    btns[7] = 1 if (n_ax > 5 and axes[5] > 0.45) else 0
                 if j.get_numhats() > 0:
                     hx, hy = j.get_hat(0)
-                    while len(btns) < 16:
-                        btns.append(0)
                     if hy > 0:
                         btns[12] = 1
                     elif hy < 0:

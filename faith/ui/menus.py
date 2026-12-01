@@ -679,6 +679,8 @@ class ChatOverlay:
     def __init__(self):
         self.open = False
         self.text = ""
+        self._close_rect = pygame.Rect(482, 78, 84, 28)
+        self._send_rect = pygame.Rect(392, 78, 84, 28)
 
     def toggle_or_prompt(self, mp_session):
         self.open = not self.open
@@ -686,7 +688,25 @@ class ChatOverlay:
             self.text = ""
 
     def handle_event(self, e, mp_session):
-        if not self.open or e.type != pygame.KEYDOWN:
+        if not self.open:
+            return False
+        pos = None
+        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if pos:
+            if self._close_rect.inflate(16, 16).collidepoint(pos):
+                self.open = False
+                self.text = ""
+                return True
+            if self._send_rect.inflate(16, 16).collidepoint(pos):
+                if mp_session and self.text.strip():
+                    mp_session.send_chat(self.text.strip())
+                self.open = False
+                self.text = ""
+                return True
+        if e.type != pygame.KEYDOWN:
             return False
         if e.key == pygame.K_ESCAPE:
             self.open = False
@@ -723,7 +743,11 @@ class ChatOverlay:
             iy = (base_y + max(28, len(msgs) * 20 + 10) + 6) if is_apk else (base_y + 4)
             W.panel(surf, (x, iy, w_box, 32), 220, 8, S.C_GOLD, (18, 22, 34), shadow=False)
             shown = self.text + "|"
-            W.text(surf, f"Chat: {shown}", (x + 10, iy + 7), 19, S.C_GOLD)
+            W.text(surf, f"Chat: {shown}"[:26], (x + 10, iy + 7), 19, S.C_GOLD)
+            self._send_rect = pygame.Rect(x + w_box - 178, iy + 2, 84, 28)
+            self._close_rect = pygame.Rect(x + w_box - 88, iy + 2, 84, 28)
+            W.Button("Enviar", self._send_rect, lambda: None).draw(surf)
+            W.Button("Cerrar", self._close_rect, lambda: None).draw(surf)
         elif not is_apk:
             W.text(surf, "[T] Chat", (x + 4, base_y + 8), 16, S.C_DIM)
 
@@ -759,7 +783,7 @@ class NPCDialogOverlay:
             w, h = 600, 440
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
             act_rect = pygame.Rect(x + 24, y + 188, 220, 38)
-            cls_rect = pygame.Rect(x + w - 120, y + 14, 96, 32)
+            cls_rect = pygame.Rect(x + w - 120, y + 14, 96, 32).inflate(20, 20)
             if cls_rect.collidepoint(pos):
                 self.close()
                 audio.play("click")
@@ -887,8 +911,9 @@ class QuestPartyOverlay:
             self.name_box.click(pos)
             cx = S.SCREEN_W // 2
             # Botón cerrar
-            if pygame.Rect(cx + 310, 110, 90, 34).collidepoint(pos):
+            if pygame.Rect(cx + 310, 110, 90, 34).inflate(20, 20).collidepoint(pos):
                 self.open = False
+                audio.play("click")
                 return True
             if game.mp_session:
                 if pygame.Rect(cx + 250, 250, 140, 36).collidepoint(pos):
@@ -1013,11 +1038,17 @@ class WorldMapOverlay:
         if e.type == pygame.KEYDOWN and e.key in (pygame.K_m, pygame.K_ESCAPE):
             self.open = False
             return True
+        pos = None
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            pos = e.pos
+        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        if pos:
             w, h = 760, 560
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
-            if pygame.Rect(x + w - 100, y + 14, 84, 32).collidepoint(e.pos):
+            if pygame.Rect(x + w - 100, y + 14, 84, 32).inflate(20, 20).collidepoint(pos):
                 self.open = False
+                audio.play("click")
                 return True
         return False
 
@@ -1169,7 +1200,7 @@ class OptionsControlsOverlay:
         if pos:
             w, h = 880, 590
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
-            if pygame.Rect(x + w - 114, y + 16, 92, 34).collidepoint(pos):
+            if pygame.Rect(x + w - 114, y + 16, 92, 34).inflate(20, 20).collidepoint(pos):
                 self.on_close_cb()
                 audio.play("click")
                 return True
@@ -1333,8 +1364,9 @@ class TradeOverlay:
 
         w, h = 760, 440
         x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
-        if pygame.Rect(x + w - 108, y + 14, 90, 32).collidepoint(pos):
+        if pygame.Rect(x + w - 108, y + 14, 90, 32).inflate(20, 20).collidepoint(pos):
             self.open = False
+            audio.play("click")
             return True
         if not game.mp_session:
             return True

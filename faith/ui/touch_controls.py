@@ -160,6 +160,21 @@ class TouchControls:
             if self._base_surf is None:
                 self._init_surfaces()
 
+    def register_finger_event(self, e):
+        """Registra cualquier evento táctil nativo para filtrar ratones sintéticos posteriores."""
+        if hasattr(pygame, "FINGERDOWN") and e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            self.last_finger_time = time.time()
+            return True
+        return False
+
+    def is_synthetic_mouse(self, e):
+        """Devuelve True si el evento de ratón es sintético (generado por toque), sin bloquear eventos de mando."""
+        if getattr(e, "gp_synth", False):
+            return False
+        if e.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+            return False
+        return bool(getattr(e, "touch", False) or (time.time() - self.last_finger_time < 0.45))
+
     def handle_event(self, e, game):
         if not self.enabled:
             is_touch_ev = (
@@ -177,12 +192,10 @@ class TouchControls:
                 return False
 
         # Registrar eventos táctiles nativos
-        if hasattr(pygame, "FINGERDOWN") and e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-            self.last_finger_time = time.time()
+        self.register_finger_event(e)
 
         # Filtrar y consumir eventos de ratón sintéticos generados por toques para evitar dobles clics
-        is_synthetic = getattr(e, "touch", False) or (time.time() - self.last_finger_time < 0.35)
-        if is_synthetic and e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+        if self.is_synthetic_mouse(e):
             return True
 
         # Si alguna interfaz está abierta o juego en pausa, no capturar controles de movimiento

@@ -120,6 +120,13 @@ class Game:
         self.keybinds = KB.load_keybinds()
         self.gamepad_binds = KB.load_gamepad_binds()
         self.prefs = KB.load_prefs()
+        if "touch_enabled" in self.prefs and isinstance(self.prefs["touch_enabled"], bool):
+            te = self.prefs["touch_enabled"]
+            self.touch.enabled = te
+            self.touch.visible = te
+            self.touch._user_disabled = not te
+            if te and getattr(self.touch, "_base_surf", None) is None:
+                self.touch._init_surfaces()
         self.gamepad = GamepadManager()
         self.gp_cursor = [S.SCREEN_W / 2.0, S.SCREEN_H / 2.0]
         self.gp_cursor_active = False
@@ -150,6 +157,8 @@ class Game:
         self.touch._user_disabled = not self.touch.enabled
         if self.touch.enabled and getattr(self.touch, "_base_surf", None) is None:
             self.touch._init_surfaces()
+        self.prefs["touch_enabled"] = self.touch.enabled
+        KB.save_prefs(self.prefs)
 
     def is_fullscreen(self):
         if sys.platform == "emscripten" or "pygbag" in sys.modules:
@@ -793,6 +802,10 @@ class Game:
         if e.type == pygame.QUIT:
             self.quit()
             return
+        # Registrar eventos táctiles nativos globalmente y filtrar ratones sintéticos en TODOS los menús y estados
+        self.touch.register_finger_event(e)
+        if self.touch.is_synthetic_mouse(e):
+            return
         if e.type == pygame.MOUSEMOTION and not getattr(e, "gp_synth", False):
             self.gp_cursor = [float(e.pos[0]), float(e.pos[1])]
         if hasattr(pygame, "WINDOWFOCUSLOST") and e.type == pygame.WINDOWFOCUSLOST:
@@ -841,10 +854,9 @@ class Game:
         if self.fade_job:
             return
 
-        # 1. Ignorar eventos de ratón sintéticos si los controles táctiles están activos
-        if getattr(e, "touch", False) or (self.touch.enabled and hasattr(self.touch, "last_finger_time") and (time.time() - self.touch.last_finger_time < 0.35)):
-            if e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
-                return
+        # 1. Ignorar eventos de ratón sintéticos si los controles táctiles están activos (excepto eventos de mando)
+        if self.touch.is_synthetic_mouse(e):
+            return
 
         # 2. Selección en la barra de acceso rápido (Hotbar) con prioridad absoluta
         hotbar_pos = None
@@ -862,7 +874,7 @@ class Game:
                     return
 
         # 3. Interfaz de inventario, diálogo NPC, misiones o chat si están abiertas
-        if self.mp_session and self.chat_ui.open:
+        if self.chat_ui.open:
             self.chat_ui.handle_event(e, self.mp_session)
             return
         if self.npc_dialog.open:
@@ -944,9 +956,26 @@ class Game:
 
     def _update_gamepad_pointer(self, dt):
         gp = self.gamepad
-        if abs(gp.aim[0]) > 0.05 or abs(gp.aim[1]) > 0.05:
-            self.gp_cursor[0] = max(0.0, min(S.SCREEN_W - 1.0, self.gp_cursor[0] + gp.aim[0] * 680.0 * dt))
-            self.gp_cursor[1] = max(0.0, min(S.SCREEN_H - 1.0, self.gp_cursor[1] + gp.aim[1] * 680.0 * dt))
+        in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.show_lore
+                   or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open
+                   or self.trade_ui.open or self.chat_ui.open)
+        cx_dx, cx_dy = gp.aim[0], gp.aim[1]
+        if in_menu:
+            if abs(gp.move[0]) > abs(cx_dx):
+                cx_dx = gp.move[0]
+            if abs(gp.move[1]) > abs(cx_dy):
+                cx_dy = gp.move[1]
+            if "quests" in gp.held_actions:
+                cx_dy = -0.8
+            elif "map" in gp.held_actions:
+                cx_dy = 0.8
+            if "trade" in gp.held_actions:
+                cx_dx = -0.8
+            elif "chat" in gp.held_actions:
+                cx_dx = 0.8
+        if abs(cx_dx) > 0.05 or abs(cx_dy) > 0.05:
+            self.gp_cursor[0] = max(0.0, min(S.SCREEN_W - 1.0, self.gp_cursor[0] + cx_dx * 680.0 * dt))
+            self.gp_cursor[1] = max(0.0, min(S.SCREEN_H - 1.0, self.gp_cursor[1] + cx_dy * 680.0 * dt))
             self.gp_cursor_active = True
             pos = (int(self.gp_cursor[0]), int(self.gp_cursor[1]))
             try:
@@ -955,15 +984,16 @@ class Game:
                 pass
             self.handle_event(pygame.event.Event(pygame.MOUSEMOTION, {"pos": pos, "rel": (0, 0), "buttons": (0, 0, 0), "gp_synth": True}))
 
-        in_menu = (self.state in ("title", "auth", "multiplayer", "paused") or self.show_controls or self.show_lore
-                   or self.inv_ui.open or self.npc_dialog.open or self.quest_ui.open or self.world_map.open
-                   or self.trade_ui.open or self.chat_ui.open)
+        if self.state == "dead" and self.death_t > 2.2 and (gp.just_pressed & {"attack", "pause"}):
+            self.respawn()
+            return True
+
         if in_menu and (gp.just_pressed & {"attack", "interact"}):
             self.gp_cursor_active = True
             pos = (int(self.gp_cursor[0]), int(self.gp_cursor[1]))
             btn = 3 if (self.inv_ui.open and "interact" in gp.just_pressed) else 1
-            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": pos, "button": btn}))
-            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, {"pos": pos, "button": btn}))
+            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": pos, "button": btn, "gp_synth": True}))
+            self.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, {"pos": pos, "button": btn, "gp_synth": True}))
             return True
         if in_menu and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
             if self.show_controls:
@@ -972,8 +1002,12 @@ class Game:
             if self.show_lore:
                 self.show_lore = False
                 return True
-            if self.state == "paused" and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
+            if self.state == "paused":
                 self.resume()
+                return True
+            if self.chat_ui.open:
+                self.chat_ui.open = False
+                self.chat_ui.text = ""
                 return True
         return False
 

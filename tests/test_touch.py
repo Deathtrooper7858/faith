@@ -138,5 +138,112 @@ class TestTouchControls(unittest.TestCase):
         self.assertFalse(self.touch.is_touch_in_controls((S.SCREEN_W // 2, S.SCREEN_H // 2)))
 
 
+class TestMobileOverlaysAndGamepad(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+        import pygame
+        pygame.init()
+        pygame.display.set_mode((S.SCREEN_W, S.SCREEN_H))
+
+    def _make_game(self):
+        from faith.game import Game
+        g = Game()
+        g.new_game()
+        return g
+
+    def _finger_tap(self, game, px, py):
+        import pygame
+        fx, fy = px / S.SCREEN_W, py / S.SCREEN_H
+        game.handle_event(pygame.event.Event(pygame.FINGERDOWN, {"x": fx, "y": fy, "finger_id": 1}))
+        # Simular ratón sintético que SDL2/Android WebView emite tras FINGERDOWN
+        game.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": (px, py), "button": 1}))
+        game.handle_event(pygame.event.Event(pygame.FINGERUP, {"x": fx, "y": fy, "finger_id": 1}))
+        game.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, {"pos": (px, py), "button": 1}))
+
+    def test_toggle_touch_in_options_no_double_flip(self):
+        g = self._make_game()
+        g.touch.enabled = False
+        g.touch.visible = False
+        g.touch._user_disabled = True
+        g.show_controls = True
+        # Botón Táctil en OptionsControlsOverlay: (x + 544, y + 60, 140, 34)
+        ox = (S.SCREEN_W - 880) // 2
+        oy = (S.SCREEN_H - 590) // 2
+        self._finger_tap(g, ox + 544 + 70, oy + 60 + 17)
+        self.assertTrue(g.touch.enabled)
+        self.assertTrue(g.touch.visible)
+        self.assertFalse(g.touch._user_disabled)
+        # Segundo toque lo vuelve a desactivar limpiamente
+        self._finger_tap(g, ox + 544 + 70, oy + 60 + 17)
+        self.assertFalse(g.touch.enabled)
+
+    def test_close_all_overlays_by_touch(self):
+        g = self._make_game()
+        g.touch.enabled = True
+        g.touch.visible = True
+
+        # 1. OptionsControlsOverlay
+        g.show_controls = True
+        ox = (S.SCREEN_W - 880) // 2
+        oy = (S.SCREEN_H - 590) // 2
+        self._finger_tap(g, ox + 880 - 60, oy + 30)
+        self.assertFalse(g.show_controls)
+
+        # 2. WorldMapOverlay
+        g.world_map.open = True
+        mx = (S.SCREEN_W - 760) // 2
+        my = (S.SCREEN_H - 560) // 2
+        self._finger_tap(g, mx + 760 - 58, my + 30)
+        self.assertFalse(g.world_map.open)
+
+        # 3. QuestPartyOverlay
+        g.quest_ui.open = True
+        self._finger_tap(g, S.SCREEN_W // 2 + 355, 127)
+        self.assertFalse(g.quest_ui.open)
+
+        # 4. TradeOverlay
+        g.trade_ui.open = True
+        tx = (S.SCREEN_W - 760) // 2
+        ty = (S.SCREEN_H - 440) // 2
+        self._finger_tap(g, tx + 760 - 63, ty + 30)
+        self.assertFalse(g.trade_ui.open)
+
+        # 5. NPCDialogOverlay
+        if g.npcs:
+            g.npc_dialog.show(g.npcs[0])
+            self.assertTrue(g.npc_dialog.open)
+            nx = (S.SCREEN_W - 600) // 2
+            ny = (S.SCREEN_H - 440) // 2
+            self._finger_tap(g, nx + 600 - 72, ny + 30)
+            self.assertFalse(g.npc_dialog.open)
+
+        # 6. InventoryUI
+        g.inv_ui.show(g)
+        self.assertTrue(g.inv_ui.open)
+        self._finger_tap(g, g.inv_ui.close_btn.centerx, g.inv_ui.close_btn.centery)
+        self.assertFalse(g.inv_ui.open)
+
+        # 7. ChatOverlay
+        g.chat_ui.open = True
+        g.chat_ui.text = "hola"
+        self._finger_tap(g, g.chat_ui._close_rect.centerx, g.chat_ui._close_rect.centery)
+        self.assertFalse(g.chat_ui.open)
+
+    def test_gamepad_menu_click_not_dropped_by_touch(self):
+        import time
+        g = self._make_game()
+        g.touch.enabled = True
+        g.touch.last_finger_time = time.time()
+        g.world_map.open = True
+        mx = (S.SCREEN_W - 760) // 2
+        my = (S.SCREEN_H - 560) // 2
+        g.gp_cursor = [float(mx + 760 - 58), float(my + 30)]
+        g.gamepad.just_pressed = {"attack"}
+        self.assertTrue(g._update_gamepad_pointer(0.016))
+        self.assertFalse(g.world_map.open)
+
+
 if __name__ == "__main__":
     unittest.main()
