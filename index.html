@@ -1,11 +1,11 @@
-<html lang="en-us"><script src="https://pygame-web.github.io/cdn/0.9.3/pythons.js" type=module id="site" data-python="python3.12" data-LINES=42 data-COLUMNS=132 data-os="vtx,snd,gui" async defer>#<!--
+<html lang="en-us"><script src="https://pygame-web.github.io/archives/0.9/pythons.js" type=module id="site" data-python="python3.12" data-LINES=42 data-COLUMNS=132 data-os="vtx,snd,gui" async defer>#<!--
 
 print("""
 Loading faith from faith.apk
     Pygbag Version : 0.9.3
     Template Version : 0.9.3
     Python  : 3.12
-    CDN URL : https://pygame-web.github.io/cdn/0.9.3/
+    CDN URL : https://pygame-web.github.io/archives/0.9/
     Screen  : 1280x720
     Title   : faith
     Folder  : faith
@@ -23,7 +23,7 @@ from pathlib import Path
 # do not rename
 async def custom_site():
     import embed
-    platform.document.body.style.background = "#7f7f7f"
+    platform.document.body.style.background = "#000000"
 
     platform.window.transfer.hidden = true
     platform.window.canvas.style.visibility = "visible"
@@ -37,19 +37,14 @@ async def custom_site():
 
 
     # unpack filesystem from compressed archive into work dir
-    if platform.window.location.host.find('.itch.zone')>0:
-        import zipfile
-        async with platform.fopen("faith.apk", "rb") as archive:
-            with zipfile.ZipFile(archive) as zip_ref:
-                zip_ref.extractall(appdir.as_posix())
-    else:
-        import tarfile
-        async with platform.fopen("faith.tar.gz", "rb") as archive:
-            tar = tarfile.open(fileobj=archive, mode="r:gz")
-            tar.extractall(path=appdir.as_posix(), filter='tar')
-            tar.close()
+    import zipfile
+    archive_name = f"{bundle}.apk"
+    print(f"Opening archive: {archive_name}")
+    async with platform.fopen(archive_name, "rb") as archive:
+        with zipfile.ZipFile(archive) as zip_ref:
+            zip_ref.extractall(appdir.as_posix())
+    print(f"Successfully extracted {archive_name}")
 
-    # preloader will change to work dir and prepend it to sys.path
     platform.run_main(PyConfig, loaderhome= appdir / "assets", loadermain=None)
 
 
@@ -63,7 +58,8 @@ async def custom_site():
     # before a gesture is recorded ( touch or click )
 
     # test/wait user media interaction
-    if not platform.window.MM.UME:
+    platform.window.MM.UME = True
+    if False:
 
         # now that apk is mounted we have access to font cache
         # but we need to fill __file__ that is not yet set
@@ -144,17 +140,17 @@ asyncio.run( custom_site() )
 // this dict is available under PyConfig.config from __main__
 
 config = {
-    xtermjs : "1" ,
+    xtermjs : "0" ,
     _sdl2 : "canvas",
     user_canvas : 0,
     user_canvas_managed : 0,
-    gui_divider : 2,
-    ume_block : 1,
+    gui_divider : 1,
+    ume_block : 0,
     can_close : 0,
     archive : "faith",
-    gui_debug : 2,
-    cdn : "https://pygame-web.github.io/cdn/0.9.3/",
-    autorun : 0,
+    gui_debug : 0,
+    cdn : "https://pygame-web.github.io/archives/0.9/",
+    autorun : 1,
     PYBUILD : "3.12",
     fb_ar   :  1.77,
     fb_width : "1280",
@@ -178,7 +174,7 @@ function show_infobox() {
 
 </script>
 
-    <title>faith</title>
+    <title>Faith of Surviving</title>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -187,7 +183,7 @@ function show_infobox() {
     <meta name="apple-mobile-web-app-capable" content="yes"/>
 
 
-    <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
+    <link rel="icon" type="image/png" href="/assets/icon.png?v=3" sizes="16x16">
 
     <style>
         #status {
@@ -278,14 +274,267 @@ function show_infobox() {
     <script>
 /*
         if (navigator.serviceWorker)
-            navigator.serviceWorker.register("https://pygame-web.github.io/cdn/0.9.3/pygbag0.9.3.js")
+            navigator.serviceWorker.register("https://pygame-web.github.io/archives/0.9/pygbag0.9.3.js")
         else
             console.warn("Service workers not supported")
 */
     </script>
 
-    <script src="https://pygame-web.github.io/cdn/0.9.3//browserfs.min.js"></script>
+    <script src="https://pygame-web.github.io/archives/0.9/browserfs.min.js"></script>
 
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Faith of Surviving" />
+    <link rel="apple-touch-icon" href="/assets/icon.png" />
+    <style>
+    html, body, canvas {
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background-color: #000000 !important;
+        touch-action: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        -webkit-touch-callout: none !important;
+        overscroll-behavior: none !important;
+    }
+    #infobox {
+        display: none !important;
+    }
+    </style>
+    <script>
+    window.addEventListener("error", function (e) {
+        console.error("Intercepted Web Error:", e.message, e.filename, e.lineno);
+        if (e.error && e.error.stack) { console.error(e.error.stack); }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        return true;
+    }, true);
+    window.addEventListener("unhandledrejection", function (e) {
+        console.error("Intercepted Promise Rejection:", e.reason);
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        return true;
+    }, true);
+    window.IS_FAITH_APK = (/Android|iPhone|iPad|iPod|FaithAPK/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)) || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
+    window.IS_FAITH_MOBILE = window.IS_FAITH_APK || (!!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) && (navigator.maxTouchPoints || 0) > 0);
+    window.__faithFsBtnActive = false;
+    window.__faithFsHandledAt = 0;
+    window.__faithIsFullscreen = function() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    };
+    window.__faithToggleFullscreen = function() {
+        try {
+            if (window.__faithIsFullscreen()) {
+                var exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exitFn) {
+                    var p = exitFn.call(document);
+                    if (p && p.catch) p.catch(function(){});
+                }
+                return false;
+            } else {
+                var el = document.documentElement || document.getElementById("canvas") || document.body;
+                var reqFn = el && (el.requestFullscreen || el.webkitRequestFullscreen);
+                if (reqFn) {
+                    var p2 = reqFn.call(el);
+                    if (p2 && p2.catch) p2.catch(function(){});
+                }
+                return true;
+            }
+        } catch (err) {
+            return false;
+        }
+    };
+    (function() {
+        function handleFsGesture(ev) {
+            if (!window.__faithFsBtnActive) return;
+            var cv = document.getElementById("canvas");
+            if (!cv) return;
+            var r = cv.getBoundingClientRect();
+            if (!r || r.width <= 0 || r.height <= 0) return;
+            var pt = (ev.changedTouches && ev.changedTouches[0]) || ev;
+            if (typeof pt.clientX !== "number") return;
+            var scale = Math.min(r.width / 1280, r.height / 720);
+            var dw = 1280 * scale, dh = 720 * scale;
+            var ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+            var gx = (pt.clientX - ox) / scale, gy = (pt.clientY - oy) / scale;
+            // Botón Pant. Comp en OptionsControlsOverlay: x=894, y=125, w=158, h=34
+            if (gx >= 886 && gx <= 1060 && gy >= 118 && gy <= 166) {
+                if (Date.now() - window.__faithFsHandledAt > 350) {
+                    window.__faithFsHandledAt = Date.now();
+                    window.__faithToggleFullscreen();
+                }
+            }
+        }
+        window.addEventListener("pointerup", handleFsGesture, true);
+        window.addEventListener("touchend", handleFsGesture, true);
+        window.addEventListener("click", handleFsGesture, true);
+    })();
+    window.addEventListener("gamepadconnected", function() {});
+    window.__faithHttpMap = {};
+    window.__faithHttpSeq = 1;
+    window.__faithHttpStart = function(method, url, headersJson, bodyStr) {
+        var id = window.__faithHttpSeq++;
+        var slot = {done: false, status: 0, text: "", err: ""};
+        window.__faithHttpMap[id] = slot;
+        try {
+            var opts = {method: method, headers: JSON.parse(headersJson || "{}")};
+            if (bodyStr !== null && bodyStr !== undefined && bodyStr !== "" && method !== "GET" && method !== "HEAD") {
+                opts.body = bodyStr;
+            }
+            fetch(url, opts).then(function(resp) {
+                slot.status = resp.status;
+                return resp.text();
+            }).then(function(txt) {
+                slot.text = txt || "";
+                slot.done = true;
+            }).catch(function(e) {
+                slot.err = String(e || "Network error");
+                slot.done = true;
+            });
+        } catch (err) {
+            slot.err = String(err || "Fetch init error");
+            slot.done = true;
+        }
+        return id;
+    };
+    window.__faithHttpPoll = function(id) {
+        var slot = window.__faithHttpMap[id];
+        if (!slot) return JSON.stringify({done: true, status: 0, text: "", err: "missing"});
+        if (!slot.done) return "";
+        delete window.__faithHttpMap[id];
+        return JSON.stringify(slot);
+    };
+    window.__faithRt = {ws: null, topic: "", inbox: [], evInbox: [], hb: null, ref: 1, open: false, joined: false};
+    window.__faithRtConnect = function(wsUrl, topic, accessToken) {
+        try {
+            window.__faithRtClose();
+            var rt = window.__faithRt;
+            rt.topic = topic;
+            rt.inbox = [];
+            rt.evInbox = [];
+            rt.open = false;
+            rt.joined = false;
+            var ws = new WebSocket(wsUrl);
+            rt.ws = ws;
+            ws.onopen = function() {
+                rt.open = true;
+                var pl = {config: {broadcast: {self: false, ack: false}}};
+                if (accessToken) pl.access_token = accessToken;
+                ws.send(JSON.stringify({
+                    topic: topic,
+                    event: "phx_join",
+                    payload: pl,
+                    ref: String(rt.ref++)
+                }));
+                rt.hb = setInterval(function() {
+                    if (ws.readyState === 1) {
+                        ws.send(JSON.stringify({topic: "phoenix", event: "heartbeat", payload: {}, ref: String(rt.ref++)}));
+                    }
+                }, 25000);
+            };
+            ws.onmessage = function(ev) {
+                try {
+                    var msg = JSON.parse(ev.data);
+                    if (msg && msg.event === "phx_reply" && msg.topic === rt.topic && msg.payload && msg.payload.status === "ok") {
+                        rt.joined = true;
+                    } else if (msg && msg.event === "broadcast" && msg.payload && msg.payload.payload) {
+                        var bev = msg.payload.event;
+                        if (bev === "pos") {
+                            rt.inbox.push(msg.payload.payload);
+                            if (rt.inbox.length > 120) rt.inbox.shift();
+                        } else if (bev) {
+                            rt.evInbox.push({ev: bev, data: msg.payload.payload});
+                            if (rt.evInbox.length > 120) rt.evInbox.shift();
+                        }
+                    }
+                } catch (e) {}
+            };
+            ws.onclose = function() { rt.open = false; rt.joined = false; };
+            ws.onerror = function() { rt.open = false; rt.joined = false; };
+        } catch (err) {}
+    };
+    window.__faithRtJoined = function() { return !!(window.__faithRt && window.__faithRt.joined); };
+    window.__faithRtSend = function(payloadJson) {
+        return window.__faithRtSendEvent("pos", payloadJson);
+    };
+    window.__faithRtSendEvent = function(evName, payloadJson) {
+        var rt = window.__faithRt;
+        if (!rt.ws || rt.ws.readyState !== 1) return false;
+        try {
+            rt.ws.send(JSON.stringify({
+                topic: rt.topic,
+                event: "broadcast",
+                payload: {type: "broadcast", event: evName, payload: JSON.parse(payloadJson)},
+                ref: String(rt.ref++)
+            }));
+            return true;
+        } catch (e) { return false; }
+    };
+    window.__faithRtDrain = function() {
+        var rt = window.__faithRt;
+        if (!rt.inbox.length) return "[]";
+        var out = JSON.stringify(rt.inbox);
+        rt.inbox = [];
+        return out;
+    };
+    window.__faithRtDrainEvents = function() {
+        var rt = window.__faithRt;
+        if (!rt.evInbox.length) return "[]";
+        var out = JSON.stringify(rt.evInbox);
+        rt.evInbox = [];
+        return out;
+    };
+    window.__faithRtClose = function() {
+        var rt = window.__faithRt;
+        if (rt.hb) { clearInterval(rt.hb); rt.hb = null; }
+        if (rt.ws) { try { rt.ws.close(); } catch (e) {} rt.ws = null; }
+        rt.open = false;
+        rt.joined = false;
+        rt.inbox = [];
+        rt.evInbox = [];
+    };
+    window.__faithGetGamepads = function() {
+        try {
+            if (window.FaithNativeGamepad && window.FaithNativeGamepad.getStateJson) {
+                var nat = window.FaithNativeGamepad.getStateJson();
+                if (nat && nat !== "[]") return nat;
+            }
+            if (!navigator.getGamepads) return "[]";
+            var pads = navigator.getGamepads();
+            var out = [];
+            for (var i = 0; i < pads.length; i++) {
+                var p = pads[i];
+                if (!p || !p.connected) continue;
+                var btns = [];
+                for (var b = 0; b < p.buttons.length; b++) {
+                    btns.push(p.buttons[b] ? (p.buttons[b].pressed ? 1 : (p.buttons[b].value > 0.45 ? 1 : 0)) : 0);
+                }
+                var axes = [];
+                for (var a = 0; a < p.axes.length; a++) {
+                    axes.push(Number(p.axes[a].toFixed(3)));
+                }
+                out.push({index: p.index, id: p.id || "Gamepad", axes: axes, buttons: btns});
+            }
+            return JSON.stringify(out);
+        } catch (err) {
+            return "[]";
+        }
+    };
+    (function() {
+        function unlock() {
+            if (window.MM) { window.MM.UME = true; }
+        }
+        window.addEventListener("touchstart", unlock, { passive: true });
+        window.addEventListener("pointerdown", unlock, { passive: true });
+        window.addEventListener("click", unlock, { passive: true });
+        unlock();
+    })();
+    </script>
 </head>
 
 <body>
@@ -354,7 +603,7 @@ frameborder="1"
                 mozallowfullscreen="true"
                 sandbox="allow-same-origin allow-top-navigation allow-scripts allow-pointer-lock"
                 allow="autoplay; fullscreen *; geolocation; microphone; camera; midi; monetization; xr-spatial-tracking; gamepad; gyroscope; accelerometer; xr; cross-origin-isolated"
-                src="https://pygame-web.github.io/cdn/0.9.3/empty.html"
+                src="https://pygame-web.github.io/archives/0.9/empty.html"
                 scrolling="yes">
             </iframe>
         </div>
