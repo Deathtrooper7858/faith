@@ -106,6 +106,9 @@ class Game:
         self.profile = net_config.load_player_profile()
         if self.profile.get("access_token"):
             self.net_client.access_token = self.profile["access_token"]
+        if self.profile.get("refresh_token"):
+            self.net_client.refresh_token = self.profile["refresh_token"]
+        self.net_client.on_tokens_updated = self._on_tokens_updated
         self.mp_session = None
         self.mp_menu = None
         self.auth_menu = None
@@ -216,6 +219,13 @@ class Game:
             self.mp_menu.set_status("Supabase no configurado (.env / SUPABASE_URL)", S.C_BAD)
         else:
             self._mp_refresh_rooms()
+
+    def _on_tokens_updated(self, res):
+        if res and res.get("access_token"):
+            self.profile["access_token"] = res["access_token"]
+            if res.get("refresh_token"):
+                self.profile["refresh_token"] = res["refresh_token"]
+            net_config.save_player_profile(self.profile["player_id"], self.profile["nickname"], self.profile)
 
     def _auth_login(self, email, password):
         if not self.net_client.configured:
@@ -1011,6 +1021,8 @@ class Game:
                         self.profile["auth_user_id"] = user.get("id") or ""
                         self.profile["access_token"] = res["access_token"]
                         self.profile["refresh_token"] = res.get("refresh_token") or ""
+                        self.net_client.access_token = self.profile["access_token"]
+                        self.net_client.refresh_token = self.profile["refresh_token"]
                         self.profile["nickname"] = nick
                         net_config.save_player_profile(self.profile["player_id"], nick, self.profile)
                         self.open_multiplayer()

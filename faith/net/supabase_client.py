@@ -64,6 +64,8 @@ class SupabaseRestClient:
             self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="supabase-net")
         self._closed = False
         self.access_token = None
+        self.refresh_token = ""
+        self.on_tokens_updated = None
 
     @property
     def configured(self):
@@ -115,7 +117,7 @@ class SupabaseRestClient:
         txt = str(xhr.responseText or "")
         return json.loads(txt) if txt else None
 
-    def _raw_http(self, method, path, full_url, body=None, prefer=None):
+    def _raw_http(self, method, path, full_url, body=None, prefer=None, _retried=False):
         if not self.configured:
             raise SupabaseError("Supabase no está configurado (.env / variables de entorno).")
         if self._is_web:
@@ -139,6 +141,9 @@ class SupabaseRestClient:
                 conn.request(method, path, body=payload, headers=headers)
                 resp = conn.getresponse()
                 raw = resp.read()
+                if resp.status == 401 and not _retried and self.access_token and "/auth/v1/" not in path:
+                    if self._try_refresh_or_clear_sync():
+                        return self._raw_http(method, path, full_url, body, prefer, _retried=True)
                 if resp.status >= 400:
                     msg = raw.decode("utf-8", errors="replace")
                     raise SupabaseError(f"HTTP {resp.status}: {msg[:240]}")
@@ -153,6 +158,37 @@ class SupabaseRestClient:
                 raise SupabaseError(f"Error de red: {ex}") from ex
         raise SupabaseError(f"Error de red: {last_err}")
 
+    def _try_refresh_or_clear_sync(self):
+        if self.refresh_token:
+            try:
+                res = self.refresh_auth(self.refresh_token)
+                if res and res.get("access_token"):
+                    self.access_token = res["access_token"]
+                    self.refresh_token = res.get("refresh_token") or self.refresh_token
+                    if callable(self.on_tokens_updated):
+                        self.on_tokens_updated(res)
+                    return True
+            except Exception:
+                pass
+        self.access_token = None
+        return True
+
+    async def _try_refresh_or_clear_async(self):
+        if self.refresh_token:
+            try:
+                full_url = f"{self.url}/auth/v1/token?grant_type=refresh_token"
+                res = await self._raw_http_async("POST", full_url, {"refresh_token": self.refresh_token}, None, _retried=True)
+                if res and res.get("access_token"):
+                    self.access_token = res["access_token"]
+                    self.refresh_token = res.get("refresh_token") or self.refresh_token
+                    if callable(self.on_tokens_updated):
+                        self.on_tokens_updated(res)
+                    return True
+            except Exception:
+                pass
+        self.access_token = None
+        return True
+
     def _request_sync(self, method, table_or_path, query="", body=None, prefer=None):
         path = f"{self._base_path}/rest/v1/{table_or_path.lstrip('/')}"
         full_url = f"{self.url}/rest/v1/{table_or_path.lstrip('/')}"
@@ -161,7 +197,7 @@ class SupabaseRestClient:
             full_url = f"{full_url}?{query}"
         return self._raw_http(method, path, full_url, body, prefer)
 
-    async def _raw_http_async(self, method, full_url, body=None, prefer=None):
+    async def _raw_http_async(self, method, full_url, body=None, prefer=None, _retried=False):
         """Petición HTTP 100% asíncrona (fetch) sin bloquear el hilo principal en Web/APK."""
         if not self.configured:
             raise SupabaseError("Supabase no está configurado (.env / variables de entorno).")
@@ -198,6 +234,9 @@ class SupabaseRestClient:
                     raise SupabaseError(f"Error de red: {res['err']}")
                 st = int(res.get("status", 0))
                 txt = str(res.get("text") or "")
+                if st == 401 and not _retried and self.access_token and "/auth/v1/" not in full_url:
+                    await self._try_refresh_or_clear_async()
+                    return await self._raw_http_async(method, full_url, body, prefer, _retried=True)
                 if st >= 400 or st == 0:
                     raise SupabaseError(f"HTTP {st}: {txt[:240]}")
                 return json.loads(txt) if txt else None
