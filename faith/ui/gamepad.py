@@ -220,7 +220,7 @@ class GamepadManager:
             self.aim[0] = max(-1.0, min(1.0, ax))
             self.aim[1] = max(-1.0, min(1.0, ay))
 
-        down_btns = {i for i, v in enumerate(btns) if v}
+        down_btns = {i for i, v in enumerate(btns) if (float(v) > 0.45 if isinstance(v, float) else bool(v))}
         newly = down_btns - self._prev_buttons
         self.raw_just_pressed = sorted(newly)
         self._prev_buttons = down_btns

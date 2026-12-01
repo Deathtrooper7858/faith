@@ -1006,6 +1006,8 @@ class Game:
             except Exception:
                 pass
             self.handle_event(pygame.event.Event(pygame.MOUSEMOTION, {"pos": pos, "rel": (0, 0), "buttons": (0, 0, 0), "gp_synth": True}))
+        elif not in_menu and self.state == "play" and (abs(gp.move[0]) > 0.05 or abs(gp.move[1]) > 0.05):
+            self.gp_cursor_active = False
 
         if self.state == "dead" and self.death_t > 2.2 and (gp.just_pressed & {"attack", "pause"}):
             self.respawn()

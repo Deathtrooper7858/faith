@@ -185,6 +185,8 @@ class TouchControls:
         return bool(self.last_finger_time > 0.0 and (time.time() - self.last_finger_time < 0.45))
 
     def handle_event(self, e, game):
+        if getattr(e, "gp_synth", False):
+            return False
         if not self.enabled:
             is_touch_ev = (
                 (hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN)

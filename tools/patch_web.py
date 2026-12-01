@@ -308,11 +308,18 @@ def patch_web(web_dir="build/web", offline=False):
         rt.evInbox = [];
     };
     window.__faithGetGamepads = function() {
+        var nat = "";
         try {
-            var nat = "";
             if (window.FaithNativeGamepad && window.FaithNativeGamepad.getStateJson) {
                 nat = window.FaithNativeGamepad.getStateJson() || "";
             }
+        } catch (eNat) {
+            nat = "";
+        }
+        if (nat && nat !== "[]") {
+            return nat;
+        }
+        try {
             var out = [];
             if (navigator.getGamepads) {
                 var pads = navigator.getGamepads();
@@ -320,13 +327,17 @@ def patch_web(web_dir="build/web", offline=False):
                     var p = pads[i];
                     if (!p || !p.connected) continue;
                     var btns = [];
-                    for (var b = 0; b < p.buttons.length; b++) {
-                        btns.push(p.buttons[b] ? (p.buttons[b].pressed ? 1 : (p.buttons[b].value > 0.45 ? 1 : 0)) : 0);
+                    var bLen = (p.buttons && p.buttons.length) ? p.buttons.length : 0;
+                    for (var b = 0; b < bLen; b++) {
+                        var bt = p.buttons[b];
+                        btns.push(bt ? (bt.pressed ? 1 : (bt.value > 0.45 ? 1 : 0)) : 0);
                     }
                     while (btns.length < 16) btns.push(0);
                     var axes = [];
-                    for (var a = 0; a < p.axes.length; a++) {
-                        axes.push(Number(p.axes[a].toFixed(3)));
+                    var aLen = (p.axes && p.axes.length) ? p.axes.length : 0;
+                    for (var a = 0; a < aLen; a++) {
+                        var av = p.axes[a];
+                        axes.push((typeof av === "number" && isFinite(av)) ? Number(av.toFixed(3)) : 0);
                     }
                     if (p.mapping !== "standard" && axes.length >= 10) {
                         var hat = axes[9];
@@ -343,16 +354,6 @@ def patch_web(web_dir="build/web", offline=False):
                     }
                     out.push({index: p.index, id: p.id || "Gamepad", axes: axes, buttons: btns});
                 }
-            }
-            if (nat && nat !== "[]") {
-                if (out.length > 0) {
-                    try {
-                        var np = JSON.parse(nat);
-                        var hasInput = np[0] && (np[0].buttons.some(function(v){return v;}) || np[0].axes.some(function(v){return Math.abs(v) > 0.15;}));
-                        if (!hasInput) return JSON.stringify(out);
-                    } catch (e2) {}
-                }
-                return nat;
             }
             return out.length ? JSON.stringify(out) : "[]";
         } catch (err) {

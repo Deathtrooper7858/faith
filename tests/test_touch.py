@@ -317,6 +317,40 @@ class TestMobileOverlaysAndGamepad(unittest.TestCase):
         self.assertTrue(g._update_gamepad_pointer(0.016))
         self.assertTrue(g.quest_ui.open)
 
+    def test_gamepad_synth_events_ignored_by_touch_controls(self):
+        import pygame
+        g = self._make_game()
+        g.touch.enabled = True
+        ev = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": (120, S.SCREEN_H - 120), "button": 1, "gp_synth": True})
+        self.assertFalse(g.touch.handle_event(ev, g))
+        self.assertIsNone(g.touch.joy_finger)
+
+    def test_gamepad_web_poll_and_cursor_hides_on_move(self):
+        from faith.ui.gamepad import GamepadManager
+        gm = GamepadManager()
+        gm._is_web = True
+        gm._read_web_pads = lambda: [{
+            "index": 0,
+            "id": "DualSense Wireless Controller",
+            "axes": [0.8, 0.0, 0.0, 0.0],
+            "buttons": [1, 0, 0, 0, 0, 0, 0.2, 0.9, 0, 0, 0, 0, 0, 0, 0, 0],
+        }]
+        gm.poll({"attack": 0, "run": 6, "drop": 7})
+        self.assertEqual(gm.connected_name, "DualSense Wireless Controller")
+        self.assertIn("attack", gm.just_pressed)
+        self.assertNotIn("run", gm.held_actions)
+        self.assertIn("drop", gm.held_actions)
+        self.assertGreater(gm.move[0], 0.5)
+
+        g = self._make_game()
+        g.gp_cursor_active = True
+        g.gamepad.move = [0.8, 0.0]
+        g.gamepad.aim = [0.0, 0.0]
+        g.gamepad.just_pressed = set()
+        g.gamepad.held_actions = set()
+        g._update_gamepad_pointer(0.016)
+        self.assertFalse(g.gp_cursor_active)
+
 
 if __name__ == "__main__":
     unittest.main()
