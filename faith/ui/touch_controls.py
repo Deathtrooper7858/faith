@@ -8,6 +8,15 @@ import pygame
 from .. import settings as S
 from . import widgets as W
 
+def finger_pos(e):
+    """Convierte coordenadas FINGERDOWN/MOTION/UP (normalizadas 0..1 o píxeles) a coordenadas de pantalla."""
+    ex = getattr(e, "x", 0.0)
+    ey = getattr(e, "y", 0.0)
+    px = int(ex * S.SCREEN_W) if ex <= 1.0 else int(ex)
+    py = int(ey * S.SCREEN_H) if ey <= 1.0 else int(ey)
+    return (max(0, min(S.SCREEN_W - 1, px)), max(0, min(S.SCREEN_H - 1, py)))
+
+
 def is_mobile_or_apk_platform() -> bool:
     """Detecta si el juego corre en APK Android o en un navegador móvil/tablet (excluyendo navegadores de PC)."""
     # 1. Plataforma Android nativa o python-for-android
@@ -168,12 +177,12 @@ class TouchControls:
         return False
 
     def is_synthetic_mouse(self, e):
-        """Devuelve True si el evento de ratón es sintético (generado por toque), sin bloquear eventos de mando."""
+        """Devuelve True solo si hubo un FINGER* nativo reciente, para no bloquear WebViews que solo emiten MOUSEBUTTONDOWN(touch=True)."""
         if getattr(e, "gp_synth", False):
             return False
         if e.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             return False
-        return bool(getattr(e, "touch", False) or (time.time() - self.last_finger_time < 0.45))
+        return bool(self.last_finger_time > 0.0 and (time.time() - self.last_finger_time < 0.45))
 
     def handle_event(self, e, game):
         if not self.enabled:
@@ -205,14 +214,11 @@ class TouchControls:
 
         # Eventos Multi-Touch nativos
         if hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
-            return self._on_touch_down(e.finger_id, pos, game)
+            return self._on_touch_down(e.finger_id, finger_pos(e), game)
         elif hasattr(pygame, "FINGERMOTION") and e.type == pygame.FINGERMOTION:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
-            return self._on_touch_motion(e.finger_id, pos, game)
+            return self._on_touch_motion(e.finger_id, finger_pos(e), game)
         elif hasattr(pygame, "FINGERUP") and e.type == pygame.FINGERUP:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
-            return self._on_touch_up(e.finger_id, pos, game)
+            return self._on_touch_up(e.finger_id, finger_pos(e), game)
         # Respaldo para WebViews de Android que emiten MOUSEBUTTONDOWN en lugar de FINGERDOWN
         elif e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             return self._on_touch_down(-1, e.pos, game)

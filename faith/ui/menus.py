@@ -1223,7 +1223,7 @@ class OptionsControlsOverlay:
                 audio.play("click")
                 return True
             # Toggle Táctil
-            if self.toggle_touch_cb and pygame.Rect(x + 544, y + 60, 140, 34).collidepoint(pos):
+            if self.toggle_touch_cb and pygame.Rect(x + 544, y + 60, 140, 34).inflate(16, 12).collidepoint(pos):
                 self.toggle_touch_cb()
                 audio.play("click")
                 return True

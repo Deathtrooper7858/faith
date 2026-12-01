@@ -231,6 +231,20 @@ class TestMobileOverlaysAndGamepad(unittest.TestCase):
         self._finger_tap(g, g.chat_ui._close_rect.centerx, g.chat_ui._close_rect.centery)
         self.assertFalse(g.chat_ui.open)
 
+    def test_mouse_touch_without_fingerdown_works(self):
+        import pygame
+        g = self._make_game()
+        g.touch.enabled = False
+        g.touch.visible = False
+        g.touch._user_disabled = True
+        g.touch.last_finger_time = 0.0
+        g.show_controls = True
+        ox = (S.SCREEN_W - 880) // 2
+        oy = (S.SCREEN_H - 590) // 2
+        g.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"pos": (ox + 544 + 70, oy + 60 + 17), "button": 1, "touch": True}))
+        self.assertTrue(g.touch.enabled)
+        self.assertTrue(g.touch.visible)
+
     def test_gamepad_menu_click_not_dropped_by_touch(self):
         import time
         g = self._make_game()

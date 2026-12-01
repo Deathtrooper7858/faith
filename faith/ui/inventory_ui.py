@@ -138,8 +138,6 @@ class InventoryUI:
             self._click(pos, 1, game)
             return True
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
-            if getattr(e, "touch", False):
-                return True
             self._click(e.pos, e.button, game)
             return True
         return False
