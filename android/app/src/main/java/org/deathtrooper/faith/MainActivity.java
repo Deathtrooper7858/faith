@@ -15,30 +15,60 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
+import java.util.Arrays;
+
 public class MainActivity extends BridgeActivity {
     private final float[] gpAxes = new float[4];
     private final int[] gpButtons = new int[16];
     private volatile String gpName = "";
+    private volatile int gpDeviceId = -1;
+
+    private boolean isRealGamepad(InputDevice dev) {
+        if (dev == null || dev.isVirtual()) return false;
+        int src = dev.getSources();
+        boolean hasGp = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        boolean hasJoy = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        if (hasGp) return true;
+        if (hasJoy) {
+            return dev.getMotionRange(MotionEvent.AXIS_X) != null
+                    && dev.getMotionRange(MotionEvent.AXIS_Y) != null;
+        }
+        return false;
+    }
+
+    private void resetGamepadState() {
+        gpDeviceId = -1;
+        gpName = "";
+        Arrays.fill(gpAxes, 0f);
+        Arrays.fill(gpButtons, 0);
+    }
 
     private class FaithGamepadBridge {
         @JavascriptInterface
         public String getStateJson() {
-            String name = gpName;
-            if (name == null || name.isEmpty()) {
-                try {
+            try {
+                InputDevice active = (gpDeviceId >= 0) ? InputDevice.getDevice(gpDeviceId) : null;
+                if (!isRealGamepad(active)) {
+                    active = null;
                     for (int id : InputDevice.getDeviceIds()) {
                         InputDevice dev = InputDevice.getDevice(id);
-                        if (dev == null || dev.isVirtual()) continue;
-                        int src = dev.getSources();
-                        if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
-                                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
-                            name = dev.getName();
-                            gpName = name;
+                        if (isRealGamepad(dev)) {
+                            active = dev;
+                            gpDeviceId = id;
+                            gpName = dev.getName();
                             break;
                         }
                     }
-                } catch (Exception ignored) {}
+                    if (active == null) {
+                        resetGamepadState();
+                        return "[]";
+                    }
+                }
+            } catch (Exception ignored) {
+                resetGamepadState();
+                return "[]";
             }
+            String name = gpName;
             if (name == null || name.isEmpty()) return "[]";
             String safeName = name.replace("\\", "\\\\").replace("\"", "\\\"");
             StringBuilder sb = new StringBuilder();
@@ -57,21 +87,33 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private int mapKeyCodeToBtn(int keyCode) {
+    private int mapKeyCodeToBtn(int keyCode, boolean allowBack) {
         switch (keyCode) {
-            case KeyEvent.KEYCODE_BUTTON_A: return 0;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_BUTTON_1: return 0;
             case KeyEvent.KEYCODE_BUTTON_B:
-            case KeyEvent.KEYCODE_BACK: return 1;
-            case KeyEvent.KEYCODE_BUTTON_X: return 2;
-            case KeyEvent.KEYCODE_BUTTON_Y: return 3;
-            case KeyEvent.KEYCODE_BUTTON_L1: return 4;
-            case KeyEvent.KEYCODE_BUTTON_R1: return 5;
-            case KeyEvent.KEYCODE_BUTTON_L2: return 6;
-            case KeyEvent.KEYCODE_BUTTON_R2: return 7;
-            case KeyEvent.KEYCODE_BUTTON_SELECT: return 8;
-            case KeyEvent.KEYCODE_BUTTON_START: return 9;
-            case KeyEvent.KEYCODE_BUTTON_THUMBL: return 10;
-            case KeyEvent.KEYCODE_BUTTON_THUMBR: return 11;
+            case KeyEvent.KEYCODE_BUTTON_2: return 1;
+            case KeyEvent.KEYCODE_BACK: return allowBack ? 1 : -1;
+            case KeyEvent.KEYCODE_BUTTON_X:
+            case KeyEvent.KEYCODE_BUTTON_3: return 2;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_BUTTON_4: return 3;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_BUTTON_5: return 4;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_6: return 5;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_BUTTON_7: return 6;
+            case KeyEvent.KEYCODE_BUTTON_R2:
+            case KeyEvent.KEYCODE_BUTTON_8: return 7;
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+            case KeyEvent.KEYCODE_BUTTON_9: return 8;
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_BUTTON_10: return 9;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL:
+            case KeyEvent.KEYCODE_BUTTON_11: return 10;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR:
+            case KeyEvent.KEYCODE_BUTTON_12: return 11;
             case KeyEvent.KEYCODE_DPAD_UP: return 12;
             case KeyEvent.KEYCODE_DPAD_DOWN: return 13;
             case KeyEvent.KEYCODE_DPAD_LEFT: return 14;
@@ -82,15 +124,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int src = event.getSource();
-        boolean isGp = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
-                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                || (src & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
-        if (isGp) {
-            int btn = mapKeyCodeToBtn(event.getKeyCode());
+        InputDevice dev = event.getDevice();
+        if (isRealGamepad(dev)) {
+            int src = event.getSource();
+            boolean allowBack = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+            int btn = mapKeyCodeToBtn(event.getKeyCode(), allowBack);
             if (btn >= 0) {
-                InputDevice dev = event.getDevice();
-                if (dev != null) gpName = dev.getName();
+                gpDeviceId = dev.getId();
+                gpName = dev.getName();
                 gpButtons[btn] = (event.getAction() == KeyEvent.ACTION_DOWN) ? 1 : 0;
                 return true;
             }
@@ -100,11 +141,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        int src = event.getSource();
-        if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                || (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
-            InputDevice dev = event.getDevice();
-            if (dev != null) gpName = dev.getName();
+        InputDevice dev = event.getDevice();
+        if (isRealGamepad(dev)) {
+            gpDeviceId = dev.getId();
+            gpName = dev.getName();
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
             float ly = event.getAxisValue(MotionEvent.AXIS_Y);
             float rx = event.getAxisValue(MotionEvent.AXIS_Z);
@@ -117,10 +157,10 @@ public class MainActivity extends BridgeActivity {
                     ry = ary;
                 }
             }
-            gpAxes[0] = Math.abs(lx) > 0.12f ? lx : 0f;
-            gpAxes[1] = Math.abs(ly) > 0.12f ? ly : 0f;
-            gpAxes[2] = Math.abs(rx) > 0.12f ? rx : 0f;
-            gpAxes[3] = Math.abs(ry) > 0.12f ? ry : 0f;
+            gpAxes[0] = Math.abs(lx) > 0.05f ? lx : 0f;
+            gpAxes[1] = Math.abs(ly) > 0.05f ? ly : 0f;
+            gpAxes[2] = Math.abs(rx) > 0.05f ? rx : 0f;
+            gpAxes[3] = Math.abs(ry) > 0.05f ? ry : 0f;
             float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
             gpButtons[14] = hx < -0.5f ? 1 : 0;
@@ -129,8 +169,8 @@ public class MainActivity extends BridgeActivity {
             gpButtons[13] = hy > 0.5f ? 1 : 0;
             float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
             float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
-            gpButtons[6] = lt > 0.45f ? 1 : 0;
-            gpButtons[7] = rt > 0.45f ? 1 : 0;
+            gpButtons[6] = lt > 0.40f ? 1 : 0;
+            gpButtons[7] = rt > 0.40f ? 1 : 0;
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
@@ -197,7 +237,7 @@ public class MainActivity extends BridgeActivity {
                 settings.setAllowFileAccess(true);
                 settings.setAllowContentAccess(true);
                 settings.setRenderPriority(WebSettings.RenderPriority.HIGH);
-                settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                settings.setCacheMode(WebSettings.LOAD_DEFAULT);
                 webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 webView.setVerticalScrollBarEnabled(false);

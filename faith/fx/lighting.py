@@ -89,6 +89,8 @@ def _glow(radius, color, intensity):
                 s = s.convert()
         except Exception:
             pass
+        if len(_glow_cache) >= 256:
+            _glow_cache.pop(next(iter(_glow_cache)), None)
         _glow_cache[key] = s
     return s
 

@@ -13,7 +13,7 @@ import re
 import shutil
 from pathlib import Path
 
-def patch_web(web_dir="build/web"):
+def patch_web(web_dir="build/web", offline=False):
     web_path = Path(web_dir)
     index_file = web_path / "index.html"
     if not index_file.exists():
@@ -23,10 +23,11 @@ def patch_web(web_dir="build/web"):
     with open(index_file, "r", encoding="utf-8") as f:
         content = f.read()
 
-    # 0. Fix broken Pygbag 0.9.3 CDN URL (browserfs.min.js 404 & localhost:8000 fallback) -> use archives/0.9/
+    # 0. Fix broken Pygbag 0.9.3 CDN URL (browserfs.min.js 404 & localhost:8000 fallback) -> use archives/0.9/ (or local ./pygbag_cdn/)
     content = content.replace("https://pygame-web.github.io/cdn/0.9.3//", "https://pygame-web.github.io/archives/0.9/")
     content = content.replace("https://pygame-web.github.io/cdn/0.9.3/", "https://pygame-web.github.io/archives/0.9/")
-    content = content.replace('href="favicon.png"', 'href="/assets/icon.png?v=3"')
+    content = content.replace('href="favicon.png"', 'href="favicon.png?v=3"')
+    content = re.sub(r'\s*<meta\s+name=["\']viewport["\'][^>]*>', '', content, flags=re.IGNORECASE)
     content = re.sub(r"<title>.*?</title>", "<title>Faith of Surviving</title>", content, flags=re.DOTALL)
 
     # 1. Patch config block
@@ -64,7 +65,7 @@ def patch_web(web_dir="build/web"):
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Faith of Surviving" />
-    <link rel="apple-touch-icon" href="/assets/icon.png" />
+    <link rel="apple-touch-icon" href="favicon.png" />
     <style>
     html, body, canvas {
         width: 100% !important;
@@ -139,8 +140,8 @@ def patch_web(web_dir="build/web"):
             var dw = 1280 * scale, dh = 720 * scale;
             var ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
             var gx = (pt.clientX - ox) / scale, gy = (pt.clientY - oy) / scale;
-            // Botón Pant. Comp en OptionsControlsOverlay: x=894, y=125, w=158, h=34
-            if (gx >= 886 && gx <= 1060 && gy >= 118 && gy <= 166) {
+            // Botón Pant. Comp en OptionsControlsOverlay: x=886, y=127, w=166, h=44
+            if (gx >= 886 && gx <= 1052 && gy >= 127 && gy <= 171) {
                 if (Date.now() - window.__faithFsHandledAt > 350) {
                     window.__faithFsHandledAt = Date.now();
                     window.__faithToggleFullscreen();
@@ -291,9 +292,26 @@ def patch_web(web_dir="build/web"):
                 for (var b = 0; b < p.buttons.length; b++) {
                     btns.push(p.buttons[b] ? (p.buttons[b].pressed ? 1 : (p.buttons[b].value > 0.45 ? 1 : 0)) : 0);
                 }
+                while (btns.length < 16) btns.push(0);
                 var axes = [];
                 for (var a = 0; a < p.axes.length; a++) {
                     axes.push(Number(p.axes[a].toFixed(3)));
+                }
+                if (p.mapping !== "standard" && axes.length >= 10) {
+                    var hat = axes[9];
+                    if (hat >= -1.05 && hat <= 1.05) {
+                        var deg = Math.round(((hat + 1.0) / 2.0) * 7.0);
+                        if (hat < -0.95 || (deg >= 0 && deg <= 7)) {
+                            if (Math.abs(hat - (-1.0)) < 0.12) btns[12] = 1;
+                            else if (Math.abs(hat - (-0.714)) < 0.12) { btns[12] = 1; btns[15] = 1; }
+                            else if (Math.abs(hat - (-0.428)) < 0.12) btns[15] = 1;
+                            else if (Math.abs(hat - (-0.142)) < 0.12) { btns[13] = 1; btns[15] = 1; }
+                            else if (Math.abs(hat - (0.142)) < 0.12) btns[13] = 1;
+                            else if (Math.abs(hat - (0.428)) < 0.12) { btns[13] = 1; btns[14] = 1; }
+                            else if (Math.abs(hat - (0.714)) < 0.12) btns[14] = 1;
+                            else if (Math.abs(hat - (1.0)) < 0.12) { btns[12] = 1; btns[14] = 1; }
+                        }
+                    }
                 }
                 out.push({index: p.index, id: p.id || "Gamepad", axes: axes, buttons: btns});
             }
@@ -315,6 +333,10 @@ def patch_web(web_dir="build/web"):
 </head>'''
     if "</head>" in content and "background-color: #000000" not in content:
         content = content.replace("</head>", touch_helper)
+
+    if offline or (web_path / "pygbag_cdn" / "pythons.js").exists():
+        content = content.replace("https://pygame-web.github.io/archives/0.9/", "./pygbag_cdn/")
+        print("Configured local offline Pygbag CDN (./pygbag_cdn/)")
 
     with open(index_file, "w", encoding="utf-8") as f:
         f.write(content)
@@ -349,4 +371,5 @@ def patch_web(web_dir="build/web"):
     return True
 
 if __name__ == "__main__":
-    patch_web()
+    import sys
+    patch_web(offline=("--offline" in sys.argv))

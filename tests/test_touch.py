@@ -258,6 +258,47 @@ class TestMobileOverlaysAndGamepad(unittest.TestCase):
         self.assertTrue(g._update_gamepad_pointer(0.016))
         self.assertFalse(g.world_map.open)
 
+    def test_options_coords_and_cancel_listening_by_touch(self):
+        import pygame
+        g = self._make_game()
+        g.show_controls = True
+        ox = (S.SCREEN_W - 880) // 2
+        oy = (S.SCREEN_H - 590) // 2
+        # Activar Coords con FINGERDOWN en píxeles (> 1.0)
+        g.prefs["show_coords"] = False
+        g.handle_event(pygame.event.Event(pygame.FINGERDOWN, {"x": float(ox + 419), "y": float(oy + 84), "finger_id": 2}))
+        self.assertTrue(g.prefs["show_coords"])
+        # Tocar una fila de keybind entra en listening_action, y otro toque lo cancela sin atrapar al usuario
+        g.handle_event(pygame.event.Event(pygame.FINGERDOWN, {"x": float(ox + 28 + 250), "y": float(oy + 118 + 20), "finger_id": 2}))
+        self.assertIsNotNone(g.options_ui.listening_action)
+        g.handle_event(pygame.event.Event(pygame.FINGERDOWN, {"x": float(ox + 100), "y": float(oy + 100), "finger_id": 2}))
+        self.assertIsNone(g.options_ui.listening_action)
+
+    def test_gamepad_radial_deadzone_and_hot_unplug(self):
+        from faith.ui.gamepad import GamepadManager, _radial_deadzone
+        self.assertEqual(_radial_deadzone(0.1, 0.1, 0.20), (0.0, 0.0))
+        rx, ry = _radial_deadzone(0.6, 0.0, 0.20)
+        self.assertAlmostEqual(rx, 0.5, places=4)
+        self.assertAlmostEqual(ry, 0.0, places=4)
+
+        gm = GamepadManager()
+        gm.connected_name = "Xbox Controller"
+        gm.held_actions = {"attack"}
+        gm._prev_buttons = {0}
+        gm._is_web = True
+        gm._read_web_pads = lambda: []
+        gm._read_pygame_pads = lambda: []
+        gm.poll({"attack": 0})
+        self.assertEqual(gm.connected_name, "")
+        self.assertEqual(gm.held_actions, set())
+        self.assertEqual(gm._prev_buttons, set())
+
+    def test_offline_friendly_error_message(self):
+        from faith.game import _friendly_net_error
+        msg = _friendly_net_error(RuntimeError("TypeError: Failed to fetch"))
+        self.assertIn("Sin conexión a internet", msg)
+        self.assertIn("solitario", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

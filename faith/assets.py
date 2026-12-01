@@ -71,6 +71,8 @@ def flipx(surf, cache=True):
         return pygame.transform.flip(surf, True, False)
     hit = _flipped.get(id(surf))
     if hit is None or hit[0] is not surf:
+        if len(_flipped) >= 512:
+            _flipped.pop(next(iter(_flipped)), None)
         hit = (surf, pygame.transform.flip(surf, True, False))   # se guarda `surf` para que su id no se reutilice
         _flipped[id(surf)] = hit
     return hit[1]
@@ -81,6 +83,8 @@ def tint(surf, rgb, mult=True):
     key = (id(surf), rgb, mult)
     hit = _tinted.get(key)
     if hit is None or hit[0] is not surf:
+        if len(_tinted) >= 512:
+            _tinted.pop(next(iter(_tinted)), None)
         s = surf.copy()
         flag = pygame.BLEND_RGB_MULT if mult else pygame.BLEND_RGB_ADD
         s.fill(rgb, special_flags=flag)

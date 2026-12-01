@@ -8,7 +8,7 @@ a = Analysis(
     datas=[('assets', 'assets')],
     hiddenimports=[
         'faith.net', 'faith.net.config', 'faith.net.supabase_client', 'faith.net.sync',
-        'faith.entities.npc', 'faith.world.quests',
+        'faith.entities.npc', 'faith.world.quests', 'faith.world.lore',
     ],
     hookspath=[],
     hooksconfig={},

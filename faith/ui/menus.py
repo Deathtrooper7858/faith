@@ -3,6 +3,7 @@ import math
 import pygame
 from .. import audio, settings as S
 from . import widgets as W
+from .touch_controls import finger_pos
 
 CONTROLS = [
     ("W A S D", "Moverse"), ("Shift", "Correr (gasta energía)"), ("Espacio", "Esquivar con impulso"),
@@ -70,7 +71,7 @@ class Title:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             for b in self.buttons:
                 if b.click(pos):
@@ -132,7 +133,7 @@ class Pause:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             for b in self.buttons:
                 if b.click(pos):
@@ -259,7 +260,7 @@ class VirtualKeyboard:
         pos = None
         if hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
             self._last_finger_ms = pygame.time.get_ticks()
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         elif e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             if getattr(e, "touch", False) or (pygame.time.get_ticks() - self._last_finger_ms < 400):
                 return self.panel.collidepoint(e.pos)
@@ -510,7 +511,7 @@ class MultiplayerMenu:
             pos = e.pos
             is_touch = getattr(e, "touch", False)
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
             is_touch = True
         if pos:
             from . import touch_controls as TC
@@ -643,7 +644,7 @@ class AuthMenu:
             pos = e.pos
             is_touch = getattr(e, "touch", False)
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
             is_touch = True
         if pos:
             from . import touch_controls as TC
@@ -679,8 +680,18 @@ class ChatOverlay:
     def __init__(self):
         self.open = False
         self.text = ""
+        self._is_apk = False
         self._close_rect = pygame.Rect(482, 78, 84, 28)
         self._send_rect = pygame.Rect(392, 78, 84, 28)
+
+    def _sync_rects(self, msgs_count, is_apk):
+        x = 220 if is_apk else 18
+        w_box = 350 if is_apk else 420
+        base_y = 44 if is_apk else (S.SCREEN_H - 130)
+        iy = (base_y + max(28, msgs_count * 20 + 10) + 6) if is_apk else (base_y + 4)
+        self._send_rect = pygame.Rect(x + w_box - 178, iy + 2, 84, 28)
+        self._close_rect = pygame.Rect(x + w_box - 88, iy + 2, 84, 28)
+        return x, w_box, base_y, iy
 
     def toggle_or_prompt(self, mp_session):
         self.open = not self.open
@@ -694,7 +705,7 @@ class ChatOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             if self._close_rect.inflate(16, 16).collidepoint(pos):
                 self.open = False
@@ -727,10 +738,9 @@ class ChatOverlay:
         return True
 
     def draw(self, surf, messages, is_apk=False):
+        self._is_apk = bool(is_apk)
         msgs = (messages or [])[-(3 if is_apk else 6):]
-        x = 220 if is_apk else 18
-        w_box = 350 if is_apk else 420
-        base_y = 44 if is_apk else (S.SCREEN_H - 130)
+        x, w_box, base_y, iy = self._sync_rects(len(msgs), is_apk)
         if msgs or self.open:
             h = max(28, len(msgs) * 20 + 10)
             y = base_y if is_apk else (base_y - h)
@@ -740,12 +750,9 @@ class ChatOverlay:
                 txt = m.get("message", "")
                 W.text(surf, f"{nick}: {txt}"[:(44 if is_apk else 56)], (x + 8, y + 5 + i * 20), 16 if is_apk else 18, S.C_TEXT)
         if self.open:
-            iy = (base_y + max(28, len(msgs) * 20 + 10) + 6) if is_apk else (base_y + 4)
             W.panel(surf, (x, iy, w_box, 32), 220, 8, S.C_GOLD, (18, 22, 34), shadow=False)
             shown = self.text + "|"
             W.text(surf, f"Chat: {shown}"[:26], (x + 10, iy + 7), 19, S.C_GOLD)
-            self._send_rect = pygame.Rect(x + w_box - 178, iy + 2, 84, 28)
-            self._close_rect = pygame.Rect(x + w_box - 88, iy + 2, 84, 28)
             W.Button("Enviar", self._send_rect, lambda: None).draw(surf)
             W.Button("Cerrar", self._close_rect, lambda: None).draw(surf)
         elif not is_apk:
@@ -778,7 +785,7 @@ class NPCDialogOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             w, h = 600, 440
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
@@ -905,7 +912,7 @@ class QuestPartyOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             self.code_box.click(pos)
             self.name_box.click(pos)
@@ -1042,7 +1049,7 @@ class WorldMapOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             w, h = 760, 560
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
@@ -1162,8 +1169,11 @@ class OptionsControlsOverlay:
         self.gamepad_name = ""
 
     def poll_gamepad(self, gp):
-        from . import keybinds as KB
         self.gamepad_name = getattr(gp, "connected_name", "")
+        if self.tab == "keyboard" and self.listening_action and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
+            self.listening_action = None
+            audio.play("click")
+            return
         if self.tab == "gamepad" and self.listening_action and gp.raw_just_pressed:
             btn = int(gp.raw_just_pressed[0])
             self.gamepad_binds[self.listening_action] = btn
@@ -1186,6 +1196,12 @@ class OptionsControlsOverlay:
                     self.listening_action = None
                     audio.play("click")
                     return True
+            if (e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1) or (
+                hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN
+            ):
+                self.listening_action = None
+                audio.play("click")
+                return True
             return True
 
         if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
@@ -1196,44 +1212,44 @@ class OptionsControlsOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if pos:
             w, h = 880, 590
             x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
-            if pygame.Rect(x + w - 114, y + 16, 92, 34).inflate(20, 20).collidepoint(pos):
+            if pygame.Rect(x + w - 134, y + 12, 112, 44).collidepoint(pos):
                 self.on_close_cb()
                 audio.play("click")
                 return True
             # Pestañas Teclado / Mando
-            if pygame.Rect(x + 28, y + 60, 140, 34).collidepoint(pos):
+            if pygame.Rect(x + 28, y + 62, 134, 44).collidepoint(pos):
                 self.tab = "keyboard"
                 self.listening_action = None
                 audio.play("click")
                 return True
-            if pygame.Rect(x + 178, y + 60, 160, 34).collidepoint(pos):
+            if pygame.Rect(x + 172, y + 62, 146, 44).collidepoint(pos):
                 self.tab = "gamepad"
                 self.listening_action = None
                 audio.play("click")
                 return True
             # Toggle Coordenadas
-            if pygame.Rect(x + 350, y + 60, 184, 34).collidepoint(pos):
+            if pygame.Rect(x + 332, y + 62, 174, 44).collidepoint(pos):
                 self.prefs["show_coords"] = not self.prefs.get("show_coords", False)
                 if self.on_save_prefs_cb:
                     self.on_save_prefs_cb(self.prefs)
                 audio.play("click")
                 return True
             # Toggle Táctil
-            if self.toggle_touch_cb and pygame.Rect(x + 544, y + 60, 140, 34).inflate(16, 12).collidepoint(pos):
+            if self.toggle_touch_cb and pygame.Rect(x + 518, y + 62, 156, 44).collidepoint(pos):
                 self.toggle_touch_cb()
                 audio.play("click")
                 return True
             # Toggle Pantalla Completa (Navegador / Escritorio)
-            if self.toggle_fs_cb and pygame.Rect(x + 694, y + 60, 158, 34).collidepoint(pos):
+            if self.toggle_fs_cb and pygame.Rect(x + 686, y + 62, 166, 44).collidepoint(pos):
                 self.toggle_fs_cb()
                 audio.play("click")
                 return True
             # Restablecer
-            if pygame.Rect(x + 28, y + h - 50, 180, 36).collidepoint(pos):
+            if pygame.Rect(x + 28, y + h - 56, 188, 44).collidepoint(pos):
                 if self.tab == "keyboard":
                     self.keybinds.clear()
                     self.keybinds.update(KB.DEFAULT_KEYBINDS)
@@ -1250,8 +1266,8 @@ class OptionsControlsOverlay:
                 col = i // 8
                 row = i % 8
                 bx = x + 28 + col * 420
-                by = y + 112 + row * 50
-                if pygame.Rect(bx + 235, by, 160, 40).collidepoint(pos):
+                by = y + 118 + row * 48
+                if pygame.Rect(bx + 232, by, 168, 44).collidepoint(pos):
                     self.listening_action = act
                     audio.play("click")
                     return True
@@ -1262,58 +1278,78 @@ class OptionsControlsOverlay:
         surf.blit(_dim(195, (4, 6, 14)), (0, 0))
         w, h = 880, 590
         x, y = (S.SCREEN_W - w) // 2, (S.SCREEN_H - h) // 2
+        m = pygame.mouse.get_pos()
         W.panel(surf, (x, y, w, h), 244, 16)
         W.text(surf, "OPCIONES Y CONTROLES", (x + 28, y + 18), 30, S.C_GOLD)
-        W.Button("Cerrar", (x + w - 114, y + 16, 92, 34), lambda: None).draw(surf)
+
+        close_btn = W.Button("Cerrar", (x + w - 134, y + 12, 112, 44), lambda: None)
+        close_btn.hover = close_btn.rect.collidepoint(m)
+        close_btn.draw(surf)
 
         # Pestañas y opciones rápidas
         for rx, rw, lbl, active in [
-            (x + 28, 140, "Teclado", self.tab == "keyboard"),
-            (x + 178, 160, "Mando / Control", self.tab == "gamepad"),
+            (x + 28, 134, "Teclado", self.tab == "keyboard"),
+            (x + 172, 146, "Mando / Control", self.tab == "gamepad"),
         ]:
-            W.panel(surf, (rx, y + 60, rw, 34), 235, 8, S.C_GOLD if active else S.C_PANEL_EDGE,
-                    (46, 52, 76) if active else (24, 28, 42), shadow=False)
-            W.text(surf, lbl, (rx + rw // 2, y + 77), 18, S.C_GOLD if active else S.C_TEXT, "center")
+            hov = pygame.Rect(rx, y + 62, rw, 44).collidepoint(m)
+            edge = S.C_GOLD if active else ((140, 150, 185) if hov else S.C_PANEL_EDGE)
+            fill = (52, 56, 82) if active else ((32, 37, 54) if hov else (24, 28, 42))
+            W.panel(surf, (rx, y + 62, rw, 44), 235, 8, edge, fill, shadow=False)
+            W.text(surf, lbl, (rx + rw // 2, y + 84), 17, S.C_GOLD if active else S.C_TEXT, "center")
 
         c_on = self.prefs.get("show_coords", False)
-        W.panel(surf, (x + 350, y + 60, 184, 34), 235, 8, S.C_GOOD if c_on else S.C_PANEL_EDGE,
-                (30, 54, 42) if c_on else (24, 28, 42), shadow=False)
-        W.text(surf, f"Coords: {'SÍ' if c_on else 'NO'}", (x + 442, y + 77), 16, S.C_GOOD if c_on else S.C_TEXT, "center")
+        c_hov = pygame.Rect(x + 332, y + 62, 174, 44).collidepoint(m)
+        W.panel(surf, (x + 332, y + 62, 174, 44), 235, 8, S.C_GOOD if c_on else ((140, 150, 185) if c_hov else S.C_PANEL_EDGE),
+                (30, 58, 44) if c_on else ((32, 37, 54) if c_hov else (24, 28, 42)), shadow=False)
+        W.text(surf, f"Coords: {'SÍ' if c_on else 'NO'}", (x + 419, y + 84), 16, S.C_GOOD if c_on else S.C_TEXT, "center")
 
         if self.get_touch_cb:
             t_on = self.get_touch_cb()
-            W.panel(surf, (x + 544, y + 60, 140, 34), 235, 8, S.C_GOOD if t_on else S.C_PANEL_EDGE,
-                    (30, 54, 42) if t_on else (24, 28, 42), shadow=False)
-            W.text(surf, f"Táctil: {'SÍ' if t_on else 'NO'}", (x + 614, y + 77), 16, S.C_GOOD if t_on else S.C_TEXT, "center")
+            t_hov = pygame.Rect(x + 518, y + 62, 156, 44).collidepoint(m)
+            W.panel(surf, (x + 518, y + 62, 156, 44), 235, 8, S.C_GOOD if t_on else ((140, 150, 185) if t_hov else S.C_PANEL_EDGE),
+                    (30, 58, 44) if t_on else ((32, 37, 54) if t_hov else (24, 28, 42)), shadow=False)
+            W.text(surf, f"Táctil: {'SÍ' if t_on else 'NO'}", (x + 596, y + 84), 16, S.C_GOOD if t_on else S.C_TEXT, "center")
 
         if self.get_fs_cb:
             fs_on = self.get_fs_cb()
-            W.panel(surf, (x + 694, y + 60, 158, 34), 235, 8, S.C_GOLD if fs_on else S.C_PANEL_EDGE,
-                    (52, 46, 26) if fs_on else (24, 28, 42), shadow=False)
-            W.text(surf, f"Pant. Comp: {'SÍ' if fs_on else 'NO'}", (x + 773, y + 77), 15, S.C_GOLD if fs_on else S.C_TEXT, "center")
+            fs_hov = pygame.Rect(x + 686, y + 62, 166, 44).collidepoint(m)
+            W.panel(surf, (x + 686, y + 62, 166, 44), 235, 8, S.C_GOOD if fs_on else ((140, 150, 185) if fs_hov else S.C_PANEL_EDGE),
+                    (30, 58, 44) if fs_on else ((32, 37, 54) if fs_hov else (24, 28, 42)), shadow=False)
+            W.text(surf, f"Pant. Comp: {'SÍ' if fs_on else 'NO'}", (x + 769, y + 84), 15, S.C_GOOD if fs_on else S.C_TEXT, "center")
 
         items_list = KB.KEYBIND_ORDER if self.tab == "keyboard" else KB.GAMEPAD_ORDER
         for i, (act, lbl) in enumerate(items_list):
             col = i // 8
             row = i % 8
             bx = x + 28 + col * 420
-            by = y + 112 + row * 50
-            W.text(surf, lbl, (bx, by + 10), 19, S.C_TEXT)
+            by = y + 118 + row * 48
+            W.text(surf, lbl, (bx, by + 12), 19, S.C_TEXT)
             is_wait = self.listening_action == act
+            r_btn = pygame.Rect(bx + 232, by, 168, 44)
+            b_hov = r_btn.collidepoint(m)
             if self.tab == "keyboard":
                 key_txt = "Pulsa tecla..." if is_wait else KB.key_label(self.keybinds.get(act, 0))
             else:
                 key_txt = "Pulsa botón..." if is_wait else KB.gamepad_btn_label(self.gamepad_binds.get(act, 0))
-            edge = S.C_GOLD if is_wait else S.C_PANEL_EDGE
-            W.panel(surf, (bx + 235, by, 160, 40), 230, 8, edge, (28, 32, 48), shadow=False)
-            W.text(surf, key_txt, (bx + 315, by + 20), 17, S.C_GOLD if is_wait else S.C_TEXT, "center")
+            edge = S.C_GOLD if is_wait else ((140, 150, 185) if b_hov else S.C_PANEL_EDGE)
+            fill = (52, 46, 26) if is_wait else ((36, 42, 62) if b_hov else (28, 32, 48))
+            W.panel(surf, r_btn, 230, 8, edge, fill, shadow=False)
+            W.text(surf, key_txt, (bx + 316, by + 22), 17, S.C_GOLD if is_wait else S.C_TEXT, "center")
 
-        W.Button("Restablecer", (x + 28, y + h - 50, 180, 36), lambda: None).draw(surf)
-        if self.tab == "gamepad":
+        reset_btn = W.Button("Restablecer", (x + 28, y + h - 56, 188, 44), lambda: None)
+        reset_btn.hover = reset_btn.rect.collidepoint(m)
+        reset_btn.draw(surf)
+        if self.listening_action:
+            if self.tab == "keyboard":
+                hint = "Pulsa una tecla para asignar  ·  Clic/Tocar o [Esc] para cancelar"
+            else:
+                hint = "Pulsa un botón del mando para asignar  ·  Clic/Tocar o [Esc] para cancelar"
+            W.text(surf, hint, (x + w - 28, y + h - 34), 17, S.C_GOLD, "midright")
+        elif self.tab == "gamepad":
             gp_msg = f"Mando: {self.gamepad_name}" if self.gamepad_name else "Conecta un mando (USB/Bluetooth) y pulsa un botón"
-            W.text(surf, gp_msg, (x + w - 28, y + h - 32), 17, S.C_GOOD if self.gamepad_name else S.C_DIM, "midright")
+            W.text(surf, gp_msg, (x + w - 28, y + h - 34), 17, S.C_GOOD if self.gamepad_name else S.C_DIM, "midright")
         else:
-            W.text(surf, "Haz clic en una tecla para cambiarla  ·  [Esc] Cerrar", (x + w - 28, y + h - 32), 17, S.C_DIM, "midright")
+            W.text(surf, "Haz clic en una tecla para cambiarla  ·  [Esc] Cerrar", (x + w - 28, y + h - 34), 17, S.C_DIM, "midright")
 
 
 def draw_lore(surf):
@@ -1358,7 +1394,7 @@ class TradeOverlay:
         if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
             pos = e.pos
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
         if not pos:
             return False
 

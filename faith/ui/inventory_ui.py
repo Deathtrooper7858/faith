@@ -8,6 +8,7 @@ from ..entities.drops import scatter
 from ..entities import player as P
 from . import widgets as W
 from .hud import draw_slot
+from .touch_controls import finger_pos
 
 SLOT, GAP = 52, 4
 STEP = SLOT + GAP
@@ -134,7 +135,7 @@ class InventoryUI:
                 self.scroll = max(0, self.scroll - e.y)
             return True
         elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            pos = finger_pos(e)
             self._click(pos, 1, game)
             return True
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):

@@ -18,13 +18,25 @@ from .ui import keybinds as KB, menus, widgets as W
 from .ui.gamepad import GamepadManager
 from .ui.hud import HUD, hotbar_rect
 from .ui.inventory_ui import InventoryUI
-from .ui.touch_controls import TouchControls
+from .ui.touch_controls import TouchControls, finger_pos
 from .world import terrain as T
 from .world.level import Overworld, Cave
 from .world.objects import roll_loot
 from .world.quests import QUESTS, QuestManager
 
 TS = S.TILE
+
+
+def _friendly_net_error(ex: Exception) -> str:
+    msg = str(ex or "")
+    low = msg.lower()
+    if any(k in low for k in (
+        "network", "failed to fetch", "getaddrinfo", "urlopen error",
+        "timed out", "timeout", "connection", "name resolution", "errno 11001",
+        "socket", "offline", "err_internet",
+    )):
+        return "Sin conexión a internet. El modo Multijugador requiere conexión; puedes volver al menú y jugar en solitario."
+    return msg
 
 
 class _NPCDrawProxy:
@@ -861,7 +873,7 @@ class Game:
         # 2. Selección en la barra de acceso rápido (Hotbar) con prioridad absoluta
         hotbar_pos = None
         if self.touch.enabled and hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
-            hotbar_pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+            hotbar_pos = finger_pos(e)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             hotbar_pos = e.pos
 
@@ -942,7 +954,7 @@ class Game:
             # NUNCA ataca ni da puñetazos al aire (el combate es con el botón dedicado ATACAR)
             h = p.inv.held()
             if h and h.d.kind == "placeable":
-                fpos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+                fpos = finger_pos(e)
                 if not self.touch.is_touch_in_controls(fpos):
                     wx, wy = fpos[0] + self.cam[0], fpos[1] + self.cam[1]
                     p.use(self.level, wx, wy)
@@ -997,6 +1009,10 @@ class Game:
             return True
         if in_menu and ("dash" in gp.just_pressed or "pause" in gp.just_pressed):
             if self.show_controls:
+                if self.options_ui and self.options_ui.listening_action:
+                    self.options_ui.listening_action = None
+                    audio.play("click")
+                    return True
                 self.show_controls = False
                 return True
             if self.show_lore:
@@ -1005,9 +1021,30 @@ class Game:
             if self.state == "paused":
                 self.resume()
                 return True
+            if self.state == "multiplayer":
+                self._back_from_mp()
+                return True
+            if self.state == "auth":
+                self.state = "title"
+                return True
             if self.chat_ui.open:
                 self.chat_ui.open = False
                 self.chat_ui.text = ""
+                return True
+            if self.inv_ui.open:
+                self.inv_ui.open = False
+                return True
+            if self.npc_dialog.open:
+                self.npc_dialog.close()
+                return True
+            if self.quest_ui.open:
+                self.quest_ui.open = False
+                return True
+            if self.world_map.open:
+                self.world_map.open = False
+                return True
+            if self.trade_ui.open:
+                self.trade_ui.open = False
                 return True
         return False
 
@@ -1069,7 +1106,7 @@ class Game:
                         self.auth_menu.set_status("Cuenta creada. Revisa tu correo para confirmarla e inicia sesión.", S.C_GOOD)
                 except Exception as ex:
                     if self.auth_menu:
-                        self.auth_menu.set_status(str(ex), S.C_BAD)
+                        self.auth_menu.set_status(_friendly_net_error(ex), S.C_BAD)
             return
         if self.state == "multiplayer":
             self.bg_t += dt
@@ -1088,10 +1125,8 @@ class Game:
                         if not self.mp_menu.busy:
                             self.mp_menu.set_status("Conectado a Supabase · Salas actualizadas.", S.C_GOOD)
                 except Exception as ex:
-                    import traceback
-                    traceback.print_exc()
                     if self.mp_menu and not self.mp_menu.busy:
-                        self.mp_menu.set_status(str(ex), S.C_BAD)
+                        self.mp_menu.set_status(_friendly_net_error(ex), S.C_BAD)
             if self._mp_future and self._mp_future.done():
                 fut = self._mp_future
                 act = self._mp_action
@@ -1108,10 +1143,8 @@ class Game:
                     elif act == "join":
                         self._start_multiplayer_world(res)
                 except Exception as ex:
-                    import traceback
-                    traceback.print_exc()
                     if self.mp_menu:
-                        self.mp_menu.set_status(str(ex), S.C_BAD)
+                        self.mp_menu.set_status(_friendly_net_error(ex), S.C_BAD)
             return
         if self.state == "paused":
             self.pause_menu.update(dt)
@@ -1307,29 +1340,24 @@ class Game:
             pygame.draw.circle(scr, S.C_GOLD, (gx, gy), 8, 2)
             pygame.draw.circle(scr, (255, 255, 255), (gx, gy), 3)
 
-    def _draw_title(self, scr):
+    def _draw_menu_bg(self, scr):
         lv = self.bg_level
         cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
         lv.draw(scr, cx, cy)
         col, dk = lighting.ambient(0.33)
         self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
+
+    def _draw_title(self, scr):
+        self._draw_menu_bg(scr)
         self.title.draw(scr)
 
     def _draw_auth(self, scr):
-        lv = self.bg_level
-        cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
-        lv.draw(scr, cx, cy)
-        col, dk = lighting.ambient(0.33)
-        self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
+        self._draw_menu_bg(scr)
         if self.auth_menu:
             self.auth_menu.draw(scr)
 
     def _draw_multiplayer(self, scr):
-        lv = self.bg_level
-        cx, cy = self.bg_t * 40 - S.SCREEN_W / 2, -S.SCREEN_H / 2 + math.sin(self.bg_t * 0.2) * 60
-        lv.draw(scr, cx, cy)
-        col, dk = lighting.ambient(0.33)
-        self.lighting.render(scr, cx, cy, col, dk, [], use_vignette=False)
+        self._draw_menu_bg(scr)
         if self.mp_menu:
             self.mp_menu.draw(scr)
 
@@ -1418,11 +1446,11 @@ class Game:
         if self.inv_ui.open or not self.focus:
             return
         kind, o = self.focus
-        if kind == "npc":
-            return f"[E] Hablar con {o.name}"
         if kind == "water":
             return
-        if kind == "struct":
+        if kind == "npc":
+            x, y = o.x, o.y - 68
+        elif kind == "struct":
             x, y = o.center()
             y -= 46
         else:

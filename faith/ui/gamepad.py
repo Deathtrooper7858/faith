@@ -1,8 +1,21 @@
 """Soporte universal de mandos (Xbox, PlayStation, genéricos USB/Bluetooth).
 Funciona en escritorio (.exe/Python) vía pygame.joystick y en Web/Móvil/APK vía Gamepad API."""
 import json
+import math
 import sys
 import pygame
+
+
+def _radial_deadzone(x: float, y: float, deadzone: float, curve: float = 1.0):
+    """Aplica zona muerta radial reescalada para evitar saltos bruscos."""
+    mag = math.hypot(x, y)
+    if mag <= deadzone or mag <= 1e-6:
+        return 0.0, 0.0
+    norm = min(1.0, (mag - deadzone) / (1.0 - deadzone))
+    if curve != 1.0:
+        norm = norm ** curve
+    scale = norm / mag
+    return x * scale, y * scale
 
 
 class GamepadManager:
@@ -154,8 +167,8 @@ class GamepadManager:
                 btns = list(raw_btns)
                 while len(btns) < 16:
                     btns.append(0)
-                # En joysticks DirectInput/XInput sin SDL2 GameController, Back/Start suelen estar en 6/7
-                if n_bt <= 12 and len(raw_btns) >= 8:
+                # En joysticks DirectInput sin SDL2 GameController, Back/Start suelen estar en 6/7 si hay <= 10 botones
+                if n_bt <= 10 and len(raw_btns) >= 8:
                     btns[8] = raw_btns[6]
                     btns[9] = raw_btns[7]
                     btns[6] = 1 if (n_ax > 4 and axes[4] > 0.45) else 0
@@ -197,21 +210,14 @@ class GamepadManager:
         axes = pad.get("axes", [])
         btns = pad.get("buttons", [])
 
-        deadzone = 0.22
         if len(axes) >= 2:
-            lx = float(axes[0])
-            ly = float(axes[1])
-            if abs(lx) > deadzone:
-                self.move[0] = max(-1.0, min(1.0, lx))
-            if abs(ly) > deadzone:
-                self.move[1] = max(-1.0, min(1.0, ly))
+            mx, my = _radial_deadzone(float(axes[0]), float(axes[1]), 0.20, curve=1.0)
+            self.move[0] = max(-1.0, min(1.0, mx))
+            self.move[1] = max(-1.0, min(1.0, my))
         if len(axes) >= 4:
-            rx = float(axes[2])
-            ry = float(axes[3])
-            if abs(rx) > deadzone:
-                self.aim[0] = max(-1.0, min(1.0, rx))
-            if abs(ry) > deadzone:
-                self.aim[1] = max(-1.0, min(1.0, ry))
+            ax, ay = _radial_deadzone(float(axes[2]), float(axes[3]), 0.22, curve=1.35)
+            self.aim[0] = max(-1.0, min(1.0, ax))
+            self.aim[1] = max(-1.0, min(1.0, ay))
 
         down_btns = {i for i, v in enumerate(btns) if v}
         newly = down_btns - self._prev_buttons

@@ -511,6 +511,40 @@ class _Mixer:
 mixer = _Mixer()
 
 
+class _Surfarray:
+    def blit_array(self, surf, arr):
+        # arr tiene forma (w, h, 3) o (w, h, 4); PIL espera (h, w, C)
+        a = np.asarray(arr, dtype=np.uint8)
+        if a.ndim == 3 and a.shape[2] == 3:
+            t = np.transpose(a, (1, 0, 2))
+            rgba = np.empty((t.shape[0], t.shape[1], 4), dtype=np.uint8)
+            rgba[:, :, :3] = t
+            rgba[:, :, 3] = 255
+            surf._img = Image.fromarray(rgba, "RGBA")
+        elif a.ndim == 3 and a.shape[2] == 4:
+            surf._img = Image.fromarray(np.transpose(a, (1, 0, 2)), "RGBA")
+
+
+surfarray = _Surfarray()
+
+
+class PixelArray:
+    def __init__(self, surf):
+        self._surf = surf
+        self._arr = np.array(surf._img)
+
+    def __setitem__(self, idx, col):
+        x, y = idx
+        c = tuple(col) + (255,) if len(col) == 3 else tuple(col)
+        self._arr[y, x] = c
+
+    def __del__(self):
+        try:
+            self._surf._img = Image.fromarray(self._arr, "RGBA")
+        except Exception:
+            pass
+
+
 def init(): return (6, 0)
 def quit(): pass
 
