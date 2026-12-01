@@ -4,13 +4,18 @@ import hashlib
 import json
 import os
 import queue
-import socket
-import ssl
 import struct
 import sys
 import threading
 import time
 import urllib.parse
+
+try:
+    import socket
+    import ssl
+except Exception:
+    socket = None
+    ssl = None
 
 
 class RealtimeClient:
@@ -149,6 +154,8 @@ class RealtimeClient:
         return opcode, payload
 
     def _desktop_loop(self):
+        if socket is None:
+            return
         parsed = urllib.parse.urlparse(self.ws_url)
         host = parsed.hostname
         port = parsed.port or (443 if parsed.scheme == "wss" else 80)
@@ -159,6 +166,8 @@ class RealtimeClient:
             try:
                 raw_sock = socket.create_connection((host, port), timeout=10)
                 if parsed.scheme == "wss":
+                    if ssl is None:
+                        return
                     ctx = ssl.create_default_context()
                     sock = ctx.wrap_socket(raw_sock, server_hostname=host)
                 else:
