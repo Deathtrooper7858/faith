@@ -106,3 +106,42 @@ def save_player_profile(player_id: str, nickname: str, extra: dict = None):
         "refresh_token": (extra or {}).get("refresh_token", ""),
     }
     save.store_write_text("player_profile.json", json.dumps(payload))
+
+
+def account_storage_key(profile):
+    p = profile or {}
+    return str(p.get("auth_user_id") or p.get("player_id") or "default")[:24]
+
+
+def load_saved_rooms(account_key):
+    """Carga las salas creadas o visitadas por esta cuenta para acceso rápido."""
+    raw = save.store_read_text(f"saved_rooms_{account_key}.json")
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list):
+                return [r for r in data if isinstance(r, dict) and r.get("code") and not r.get("is_general")]
+        except (ValueError, TypeError):
+            pass
+    return []
+
+
+def save_visited_room(account_key, room, password="", owned=False):
+    """Guarda una sala creada o visitada por la cuenta para entrar sin reintroducir el código."""
+    if not room or room.get("is_general") or not room.get("code"):
+        return
+    rooms = load_saved_rooms(account_key)
+    code = str(room["code"]).strip().upper()
+    existing = next((r for r in rooms if str(r.get("code", "")).upper() == code), None)
+    entry = {
+        "id": str(room.get("id") or (existing or {}).get("id") or ""),
+        "code": code,
+        "name": str(room.get("name") or (existing or {}).get("name") or "Sala"),
+        "seed": int(room.get("seed") or (existing or {}).get("seed") or 202601),
+        "is_private": bool(room.get("is_private", False)),
+        "password": str(password if password else (existing or {}).get("password") or ""),
+        "owned": bool(owned or (existing or {}).get("owned", False)),
+        "is_general": False,
+    }
+    rooms = [entry] + [r for r in rooms if str(r.get("code", "")).upper() != code]
+    save.store_write_text(f"saved_rooms_{account_key}.json", json.dumps(rooms[:12]))

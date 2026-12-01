@@ -280,12 +280,10 @@ class Game:
             return
         self.mp_menu.set_status("Cargando salas y jugadores...", S.C_GOLD)
         if getattr(self.net_client, "_is_web", False):
-            import asyncio
             async def _list_coro():
-                return await asyncio.gather(
-                    self.net_client.list_rooms_async(),
-                    self.net_client.fetch_general_online_players_async(),
-                )
+                rooms = await self.net_client.list_rooms_async()
+                gen_p = await self.net_client.fetch_general_online_players_async()
+                return (rooms, gen_p)
             self._mp_list_future = self.net_client.submit(_list_coro)
         else:
             self._mp_list_future = self.net_client.submit(
@@ -293,12 +291,25 @@ class Game:
             )
 
     def _mp_join_general(self):
+        self._pending_room_pw = ""
+        self._pending_room_owned = False
         self._mp_run_task("join", "Conectando al Servidor General...", self.net_client.get_general_room)
 
     def _mp_join_room(self, room):
-        self._mp_run_task("join", f"Entrando a {room.get('name', 'sala')}...", lambda: room)
+        if room.get("_saved") or room.get("_saved_pw"):
+            pw = str(room.get("_saved_pw") or "")
+            self._pending_room_pw = pw
+            self._pending_room_owned = bool(room.get("_owned", False))
+            self._mp_run_task("join", f"Entrando a {room.get('name', 'sala')}...",
+                              self.net_client.join_room_by_code, room["code"], pw)
+        else:
+            self._pending_room_pw = ""
+            self._pending_room_owned = False
+            self._mp_run_task("join", f"Entrando a {room.get('name', 'sala')}...", lambda: room)
 
     def _mp_join_code(self, code, password):
+        self._pending_room_pw = (password or "").strip()
+        self._pending_room_owned = False
         self._mp_run_task("join", "Buscando sala...", self.net_client.join_room_by_code, code, password)
 
     def _mp_create_room(self, name, seed_str, password):
@@ -307,6 +318,8 @@ class Game:
         except ValueError:
             self.mp_menu.set_status("La semilla debe ser un número entero.", S.C_BAD)
             return
+        self._pending_room_pw = (password or "").strip()
+        self._pending_room_owned = True
         self._mp_run_task(
             "join",
             "Creando sala en servidor...",
@@ -324,6 +337,13 @@ class Game:
             if self.mp_menu:
                 self.mp_menu.set_status("No se encontró la sala.", S.C_BAD)
             return
+        if not room.get("is_general"):
+            net_config.save_visited_room(
+                net_config.account_storage_key(self.profile),
+                room,
+                password=getattr(self, "_pending_room_pw", ""),
+                owned=getattr(self, "_pending_room_owned", False),
+            )
         self.seed = int(room.get("seed", 202601))
         self.overworld = Overworld(self.seed)
         self.caves = {}
@@ -1012,7 +1032,8 @@ class Game:
                 try:
                     rooms, gen_players = lf.result()
                     if self.mp_menu:
-                        self.mp_menu.set_rooms(rooms, gen_players)
+                        saved = net_config.load_saved_rooms(net_config.account_storage_key(self.profile))
+                        self.mp_menu.set_rooms(rooms, gen_players, saved)
                         if not self.mp_menu.busy:
                             self.mp_menu.set_status("Conectado a Supabase · Salas actualizadas.", S.C_GOOD)
                 except Exception as ex:
@@ -1028,7 +1049,8 @@ class Game:
                 try:
                     res = fut.result()
                     if act == "list" and self.mp_menu:
-                        self.mp_menu.set_rooms(res)
+                        saved = net_config.load_saved_rooms(net_config.account_storage_key(self.profile))
+                        self.mp_menu.set_rooms(res, saved_rooms=saved)
                         self.mp_menu.set_status("Salas actualizadas.", S.C_GOOD)
                     elif act == "join":
                         self._start_multiplayer_world(res)

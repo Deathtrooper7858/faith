@@ -207,8 +207,9 @@ class VirtualKeyboard:
         self.target = None
         self.on_change = None
         self.shift = False
-        self.panel = pygame.Rect((S.SCREEN_W - 920) // 2, S.SCREEN_H - 252, 920, 242)
+        self.panel = pygame.Rect((S.SCREEN_W - 1060) // 2, S.SCREEN_H - 284, 1060, 276)
         self._keys = []  # [(Rect, label)]
+        self._last_finger_ms = -1000
 
     def open_for(self, box, on_change=None):
         self.target = box
@@ -225,12 +226,12 @@ class VirtualKeyboard:
         self._keys = []
         rows = self.ROWS_UPPER if self.shift else self.ROWS_LOWER
         px, py, pw, _ = self.panel
-        y = py + 38
+        y = py + 40
         for ri, row in enumerate(rows):
-            h = 34
-            gap = 6
+            h = 41
+            gap = 7
             if ri == 4:
-                widths = [140, 460, 180]
+                widths = [165, 520, 200]
                 total_w = sum(widths) + gap * 2
                 kx = px + (pw - total_w) // 2
                 for lbl, kw in zip(row, widths):
@@ -240,11 +241,11 @@ class VirtualKeyboard:
                 widths = []
                 for lbl in row:
                     if lbl == "MAYUS":
-                        widths.append(96)
+                        widths.append(110)
                     elif lbl == "BORRAR":
-                        widths.append(104)
+                        widths.append(122)
                     else:
-                        widths.append(64)
+                        widths.append(74)
                 total_w = sum(widths) + gap * (len(row) - 1)
                 kx = px + (pw - total_w) // 2
                 for lbl, kw in zip(row, widths):
@@ -256,10 +257,13 @@ class VirtualKeyboard:
         if not self.visible:
             return False
         pos = None
-        if e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
-            pos = e.pos
-        elif hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+        if hasattr(pygame, "FINGERDOWN") and e.type == pygame.FINGERDOWN:
+            self._last_finger_ms = pygame.time.get_ticks()
             pos = (int(e.x * S.SCREEN_W), int(e.y * S.SCREEN_H))
+        elif e.type == pygame.MOUSEBUTTONDOWN and getattr(e, "button", 1) == 1:
+            if getattr(e, "touch", False) or (pygame.time.get_ticks() - self._last_finger_ms < 400):
+                return self.panel.collidepoint(e.pos)
+            pos = e.pos
         if not pos:
             return False
         if not self.panel.collidepoint(pos):
@@ -302,7 +306,7 @@ class VirtualKeyboard:
             shown = ("*" * len(self.target.text)) if self.target.masked else self.target.text
             preview = shown if shown else self.target.placeholder
             col = S.C_TEXT if shown else S.C_DIM
-            W.text(surf, f"{self.target.placeholder}: {preview}", (self.panel.x + 18, self.panel.y + 18), 18, col, "midleft")
+            W.text(surf, f"{self.target.placeholder}: {preview}", (self.panel.x + 20, self.panel.y + 20), 20, col, "midleft")
         mp = pygame.mouse.get_pos()
         for r, lbl in self._keys:
             hov = r.collidepoint(mp)
@@ -311,7 +315,7 @@ class VirtualKeyboard:
             edge = S.C_GOLD if (active or lbl == "LISTO") else (84, 92, 126)
             W.panel(surf, r, 235, 7, edge, bg, shadow=False)
             txt = "↑ Mayús" if lbl == "MAYUS" else "← Borrar" if lbl == "BORRAR" else "Espacio" if lbl == "ESPACIO" else lbl
-            W.text(surf, txt, r.center, 16, S.C_GOLD if lbl == "LISTO" else S.C_TEXT, "center")
+            W.text(surf, txt, r.center, 20, S.C_GOLD if lbl == "LISTO" else S.C_TEXT, "center")
 
 
 VIRTUAL_KB = VirtualKeyboard()
@@ -434,14 +438,35 @@ class MultiplayerMenu:
         self._sync_nick()
         self.on_create_room(self.new_name_box.text, self.new_seed_box.text, self.new_pw_box.text)
 
-    def set_rooms(self, rooms, general_players=None):
-        self.rooms = [r for r in (rooms or []) if not r.get("is_general")][:5]
+    def set_rooms(self, rooms, general_players=None, saved_rooms=None):
+        live = [r for r in (rooms or []) if not r.get("is_general")]
+        live_by_code = {str(r.get("code", "")).upper(): dict(r) for r in live if r.get("code")}
+        merged = []
+        seen_codes = set()
+        for sr in (saved_rooms or []):
+            code = str(sr.get("code", "")).upper()
+            if not code or code in seen_codes:
+                continue
+            seen_codes.add(code)
+            item = dict(live_by_code.get(code, sr))
+            item["_saved"] = True
+            item["_owned"] = bool(sr.get("owned", False))
+            if sr.get("password"):
+                item["_saved_pw"] = sr["password"]
+            merged.append(item)
+        for r in live:
+            code = str(r.get("code", "")).upper()
+            if code and code in seen_codes:
+                continue
+            seen_codes.add(code)
+            merged.append(dict(r))
+        self.rooms = merged[:6]
         if general_players is not None:
             self.general_players = list(general_players)
         self.room_buttons = []
         x, y = self.px + 30, self.py + 162
         for i, r in enumerate(self.rooms):
-            ry = y + i * 58
+            ry = y + i * 54
             btn = W.Button("Entrar", (x + 365, ry + 8, 95, 34), lambda room=r: self._click_room(room))
             self.room_buttons.append((r, btn))
 
@@ -449,7 +474,7 @@ class MultiplayerMenu:
         if self.busy:
             return
         self._sync_nick()
-        if room.get("is_private"):
+        if room.get("is_private") and not room.get("_saved_pw"):
             self.join_code_box.text = room.get("code", "")
             self.join_pw_box.focused = True
             self.set_status(f"Sala '{room.get('name')}' requiere contraseña. Escríbela y pulsa Entrar.", S.C_GOLD)
@@ -521,7 +546,8 @@ class MultiplayerMenu:
                 ry = btn.rect.y - 8
                 W.panel(surf, (x + 30, ry, 470, 50), 205, 9, (74, 78, 110), (22, 25, 38), shadow=False)
                 lock = " [Privada]" if r.get("is_private") else ""
-                W.text(surf, f"{r.get('name', 'Sala')}{lock}", (x + 42, ry + 7), 22, S.C_TEXT)
+                tag = " [Tuya]" if r.get("_owned") else " [Guardada]" if r.get("_saved") else ""
+                W.text(surf, f"{r.get('name', 'Sala')}{lock}{tag}", (x + 42, ry + 7), 21, S.C_GOLD if r.get("_saved") else S.C_TEXT)
                 W.text(surf, f"Código: {r.get('code', '')}  ·  Semilla: {r.get('seed', '')}", (x + 42, ry + 29), 17, S.C_DIM)
                 btn.draw(surf)
 

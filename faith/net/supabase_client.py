@@ -182,9 +182,10 @@ class SupabaseRestClient:
         payload = json.dumps(body, separators=(",", ":")) if body is not None else ""
         req_id = start_fn(method, full_url, json.dumps(headers), payload)
         for _ in range(1200):  # máx ~15s
-            raw_res = poll_fn(req_id)
-            if raw_res:
-                res = json.loads(str(raw_res))
+            raw_val = poll_fn(req_id)
+            raw_res = str(raw_val) if raw_val is not None else ""
+            if raw_res and raw_res != "null":
+                res = json.loads(raw_res)
                 if res.get("err"):
                     raise SupabaseError(f"Error de red: {res['err']}")
                 st = int(res.get("status", 0))
@@ -654,11 +655,9 @@ class SupabaseRestClient:
     async def fetch_world_level_async(self, room_id, level_loc="overworld"):
         rid = urllib.parse.quote(str(room_id))
         loc = urllib.parse.quote(str(level_loc))
-        removed, structs, drops = await asyncio.gather(
-            self._request_async("GET", "room_removed_nodes", f"select=tx,ty&room_id=eq.{rid}&level_loc=eq.{loc}&limit=5000"),
-            self._request_async("GET", "room_structures", f"select=tx,ty,kind,data&room_id=eq.{rid}&level_loc=eq.{loc}&limit=3000"),
-            self._request_async("GET", "room_drops", f"select=id,item_id,count,dur,x,y&room_id=eq.{rid}&level_loc=eq.{loc}&limit=1000"),
-        )
+        removed = await self._request_async("GET", "room_removed_nodes", f"select=tx,ty&room_id=eq.{rid}&level_loc=eq.{loc}&limit=5000")
+        structs = await self._request_async("GET", "room_structures", f"select=tx,ty,kind,data&room_id=eq.{rid}&level_loc=eq.{loc}&limit=3000")
+        drops = await self._request_async("GET", "room_drops", f"select=id,item_id,count,dur,x,y&room_id=eq.{rid}&level_loc=eq.{loc}&limit=1000")
         return {"removed": removed or [], "structs": structs or [], "drops": drops or []}
 
     async def fetch_chat_messages_async(self, room_id, limit=20):
@@ -678,10 +677,8 @@ class SupabaseRestClient:
 
     async def fetch_party_state_async(self, room_id, player_id):
         rid = urllib.parse.quote(str(room_id))
-        parties, members = await asyncio.gather(
-            self._request_async("GET", "room_parties", f"select=*&room_id=eq.{rid}&order=created_at.desc&limit=20"),
-            self._request_async("GET", "room_party_members", f"select=*&room_id=eq.{rid}"),
-        )
+        parties = await self._request_async("GET", "room_parties", f"select=*&room_id=eq.{rid}&order=created_at.desc&limit=20")
+        members = await self._request_async("GET", "room_party_members", f"select=*&room_id=eq.{rid}")
         parties = parties or []
         members = members or []
         my_mem = next((m for m in members if m.get("player_id") == player_id), None)
@@ -702,3 +699,42 @@ class SupabaseRestClient:
     async def update_trade_status_async(self, trade_id, status):
         tid = urllib.parse.quote(str(trade_id))
         await self._request_async("PATCH", "room_trades", f"id=eq.{tid}", body={"status": status}, prefer="return=minimal")
+
+    async def create_room_async(self, name, seed, max_players=20, is_private=False, password="", created_by="player"):
+        clean_name = (name or "Sala de Supervivencia").strip()[:32] or "Sala de Supervivencia"
+        code = "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        pw_hash = config.hash_room_password(password) if (is_private and password) else None
+        row = {
+            "code": code,
+            "name": clean_name,
+            "is_general": False,
+            "seed": int(seed),
+            "elapsed": 0.0,
+            "max_players": max(2, min(50, int(max_players))),
+            "is_private": bool(is_private or pw_hash),
+            "password_hash": pw_hash,
+            "created_by": str(created_by)[:24],
+        }
+        res = await self._request_async("POST", "rooms", body=row, prefer="return=representation")
+        if not res:
+            raise SupabaseError("No se pudo crear la sala.")
+        room = res[0]
+        room.pop("password_hash", None)
+        return room
+
+    async def join_room_by_code_async(self, code, password=""):
+        clean = urllib.parse.quote((code or "").strip().upper())
+        if not clean:
+            raise SupabaseError("Código de sala inválido.")
+        q = (
+            "select=id,code,name,is_general,seed,elapsed,max_players,is_private,password_hash,created_by,updated_at"
+            f"&code=eq.{clean}&limit=1"
+        )
+        rows = (await self._request_async("GET", "rooms", q)) or []
+        if not rows:
+            raise SupabaseError("Sala no encontrada.")
+        room = rows[0]
+        expected_hash = room.pop("password_hash", None)
+        if expected_hash and config.hash_room_password(password) != expected_hash:
+            raise SupabaseError("Contraseña incorrecta.")
+        return room
